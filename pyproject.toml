@@ -1,0 +1,16 @@
+[project]
+name = "split-bill"
+version = "0.1.0"
+description = "爱拼拼 · 支持小票识别与 Excel 导入的多人分账应用"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.116,<1",
+    "pydantic>=2,<3",
+    "starlette>=0.47,<2",
+    "uvicorn>=0.35,<1",
+    "openpyxl>=3.1.5,<4",
+    "defusedxml>=0.7.1,<1",
+    "pillow>=12,<14",
+    "python-multipart>=0.0.22,<1",
+    "httpx>=0.28,<1",
+]

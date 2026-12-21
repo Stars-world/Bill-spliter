@@ -1,0 +1,4 @@
+endpoint = "https://example.com/v1"
+ocr_model = "gpt-6.3-astra"
+chat_model = "gpt-6.3-astra"
+api_key = ""

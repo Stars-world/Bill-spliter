@@ -1,0 +1,124 @@
+.settlement .member-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 18px 24px;
+  border-top: 1px solid var(--line);
+}
+.member-jump button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  white-space: nowrap;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  font-size: var(--body);
+  font-weight: 550;
+}
+.member-jump button[aria-pressed=true] {
+  background: var(--member-tint);
+  border-color: color-mix(in srgb, var(--member-stripe) 32%, white);
+  color: var(--member-text);
+}
+.member-jump button[aria-pressed=false] { color: var(--muted) }
+.member-jump button[aria-pressed]:hover { border-color: var(--member-stripe) }
+.member-jump svg { width: 16px; height: 16px }
+.member-jump strong {
+  margin-left: 6px;
+  font-size: 15px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.receipt-member .details header {
+  background: var(--member-tint);
+  color: var(--member-text);
+  box-shadow: inset 4px 0 var(--member-stripe);
+}
+.receipt-member .details header strong { color: inherit }
+.no-selection { justify-content: center; padding: 36px 0; color: var(--muted); font-size: var(--body) }
+.receipt-line { display: flex; align-items: baseline; flex-wrap: wrap }
+.receipt-line-name {
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-weight: 550;
+}
+.receipt-line-name[aria-expanded=false] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.settlement .details td:nth-child(even) { white-space: nowrap; font-variant-numeric: tabular-nums }
+.settlement .details :is(th, td):nth-child(3) { text-align: center }
+
+dialog:has(> .export-canvas) {
+  --edge: 24px;
+  --tool-width: 46px;
+  --tool-gap: 14px;
+  --rail: calc(var(--tool-width) + var(--tool-gap));
+  width: 100%; height: 100dvh; max-height: none; margin: 0; padding: var(--edge);
+  border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; overflow-anchor: none;
+}
+dialog[open]:has(> .export-canvas) { display: flex; flex-direction: column }
+dialog:has(> .export-canvas)::backdrop { background: #101725ab; backdrop-filter: blur(4px) }
+dialog:has(.export-tools button) { --tool-width: 62px }
+.export-canvas {
+  --fit-width: calc((100dvh - 2 * var(--edge)) * var(--image-ratio, 1));
+  --paper-width: min(780px, 100% - var(--rail), max(min(66vw, 260px), var(--fit-width)));
+  display: grid; grid-template-columns: 100% var(--tool-width); column-gap: var(--tool-gap);
+  flex: none; width: var(--paper-width); margin: auto;
+  margin-left: min((100% - var(--paper-width)) / 2, 100% - var(--paper-width) - var(--rail));
+  align-items: end; pointer-events: none; outline-offset: 4px;
+}
+.export-canvas > * { pointer-events: auto }
+.export-canvas [role=status] { justify-content: center; color: white }
+.export-paper { min-width: 0; overflow-x: auto; scrollbar-width: none; box-shadow: 0 12px 48px #080f1c38 }
+.export-paper img { display: block; width: var(--zoom-width, 100%); height: auto }
+.export-tools {
+  position: sticky; bottom: 0;
+  border-radius: 50%; background: white; box-shadow: 0 3px 12px #080f1c29;
+}
+.export-tools :is(a, button) {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%;
+  color: var(--secondary); font-size: 12px; line-height: 16px;
+}
+.export-tools span { display: grid; place-items: center; width: 100%; aspect-ratio: 1; border-radius: 50% }
+.export-tools svg { width: 22px; height: 22px }
+.export-tools .save-image { color: var(--accent-text) }
+.export-tools:has(button) { display: grid; gap: 14px; padding: 10px 0; border-radius: 16px }
+.export-tools:has(button) span { width: 38px }
+.export-tools:has(button) .save-image { background: #1299f5; color: white }
+.export-tools .wechat { background: #18cf58; color: #18cf58 }
+.export-tools .qq { background: #51c2fa; color: #51c2fa }
+@media (hover: hover) {
+  .export-tools :is(a, button):hover { filter: brightness(.9) }
+}
+
+@media (max-width: 850px) {
+  .settlement .member-jump {
+    gap: 8px;
+    padding: 12px 10px;
+  }
+  .member-jump button { gap: 4px; padding: 9px 6px; font-size: var(--sm) }
+  .member-jump strong { margin-left: 3px; font-size: var(--body) }
+  .member-jump svg { width: 14px; height: 14px }
+}
+@media (max-width: 650px) {
+  dialog:has(> .export-canvas) {
+    --edge: 10px;
+    --tool-gap: 8px;
+  }
+}
+@media (max-width: 440px) {
+  .settlement .details table th:first-child { width: auto }
+  .settlement .details table th:nth-child(even) { width: 77px }
+  .settlement .details table th:nth-child(3) { width: 62px }
+  .settlement .details table :is(th, td) { padding-inline: 4px }
+  .settlement .details table :is(th, td):first-child { padding-left: 10px }
+  .settlement .details table :is(th, td):last-child { padding-right: 10px; width: 84px }
+}
