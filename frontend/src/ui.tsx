@@ -6,6 +6,9 @@ export function selectNumericInput({ target }: FocusEvent<HTMLElement>) {
   if (target instanceof HTMLInputElement && target.hasAttribute('inputmode')) target.select()
 }
 
+let openDialogs = 0
+let previousOverflow = ''
+
 export function Modal({ title, children, close, wide = false, frameless = false, hideHeader = false }: {
   title: string; children: ReactNode; close: () => void; wide?: boolean; frameless?: boolean; hideHeader?: boolean
 }) {
@@ -13,17 +16,18 @@ export function Modal({ title, children, close, wide = false, frameless = false,
   useLayoutEffect(() => {
     const dialog = ref.current!
     const { style } = document.body
-    const previousOverflow = style.overflow
-    const previousGap = style.getPropertyValue('--scrollbar-gap')
-    const gap = window.innerWidth - document.documentElement.clientWidth
-    if (gap > 0) style.setProperty('--scrollbar-gap', gap + 'px')
-    style.overflow = 'hidden'
+    if (!openDialogs) {
+      previousOverflow = style.overflow
+      style.overflow = 'hidden'
+    }
+    openDialogs++
     dialog.showModal()
     dialog.querySelector<HTMLInputElement>('input[data-initial]')?.focus()
     return () => {
       dialog.close()
+      openDialogs--
+      if (openDialogs) return
       style.overflow = previousOverflow
-      style.setProperty('--scrollbar-gap', previousGap)
     }
   }, [])
   return <dialog ref={ref} aria-label={title} className={wide ? 'wide' : ''}

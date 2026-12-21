@@ -191,7 +191,6 @@ dialog:has(> .receipt-viewer)::backdrop { background: #0c1525dc; backdrop-filter
   .import-title { justify-content: space-between }
   .import-page .import-footer {
     margin-inline: -16px; padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); bottom: 0; border-radius: 0; border-width: 1px 0 0;
-    margin-inline-end: calc(-16px - var(--scrollbar-gap)); padding-inline-end: calc(16px + var(--scrollbar-gap));
     grid-template-columns: minmax(0, 1fr) auto; gap: 7px 10px;
   }
   .import-footer:has(.import-target) .import-summary { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; flex-wrap: wrap; align-items: center }
@@ -220,7 +219,7 @@ dialog:has(> .receipt-viewer)::backdrop { background: #0c1525dc; backdrop-filter
   .import-title.flex { gap: 6px }
   .import-title h1 { font-size: 18px }
   .job-meta time span { display: none }
-  .import-page .import-footer { padding-inline-start: 10px; padding-inline-end: calc(10px + var(--scrollbar-gap)); column-gap: 6px }
+  .import-page .import-footer { padding-inline: 10px; column-gap: 6px }
   .import-target { column-gap: 6px }
   .import-target .segments button { min-width: 38px }
   .import-target .receipt-select :is(select, input) { padding-inline: 6px; font-size: 13px }

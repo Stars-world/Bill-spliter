@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { GripVertical, Minus, Plus, RotateCcw, Undo2 } from 'lucide-react'
-import { couponLabel, couponModes, getValue, modeLabel, percentage, sum, yuan, type Mode, type Part, type PartResult } from './model'
+import { couponModes, getValue, modeLabel, percentage, sum, yuan, type Mode, type Part, type PartResult } from './model'
 import { Actions, Avatar, memberTone, Modal, ShortName } from './ui'
 import { allocationDraft, initialDraft, invalidInput, transfer, type Destination, type Draft, type Source } from './allocationDraft'
 import { reviewMessage } from './pricing'
@@ -151,10 +151,10 @@ export function Allocation({ name, part, result, members: people, close, submit,
       <div className="dialog-body" ref={list}>
         <div className="flex line-title"><strong>{name}</strong><strong className={'push' + (coupon ? ' red' : '')}>{yuan(result.amount)}</strong></div>
         <div className="mode-picker flex">
-          {manualStep ? <strong>自定义金额</strong> : <div className="segments">{(coupon ? couponModes : itemModes).map(value =>
+          {manualStep ? <strong>{modeLabel.manual}</strong> : <div className="segments">{(coupon ? couponModes : itemModes).map(value =>
             <button type="button" key={value} aria-pressed={mode === value} onClick={() => {
               if (value !== mode) change({ mode: value })
-            }}>{coupon && (value === 'manual' || value === 'spend') ? couponLabel[value] : modeLabel[value]}</button>)}</div>}
+            }}>{modeLabel[value]}</button>)}</div>}
           <button type="button" className="icon push" aria-label="撤销分配操作" title="撤销分配操作" disabled={!history.current.length}
             onPointerDown={event => { touchUndo.current = event.pointerType === 'touch' }}
             onPointerUp={event => {

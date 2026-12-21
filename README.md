@@ -1,48 +1,51 @@
-# 爱拼拼 · Split Bill
+# Bill-spliter
 
-爱拼拼是可自托管的多人分账应用。一次旅行可以建一张账单，再把不同商家或不同日期的小票分成多个账目。每个条目单独选人，右侧汇总实时显示每个人应付的金额。手机上可以从底栏打开汇总。
+**简体中文** · [English](README.en.md)
 
-- 手动记账、从 Excel 导入，或上传多张小票进行流式识别。识别结果可逐项校对，确认导入后才写入账单。
-- 支持均分、按份数分配、自定义金额，以及多件商品分组拆分和组合。优惠券可按同一账目内的消费比例或指定金额分摊。
-- 在「结果清单」里点选需要展示的成员，再导出一张宽 2160 像素的 PNG 长图。
+**爱拼拼**是一款可自托管的多人分账应用。一次露营可以有多张小票：营地费四人均分，皮划艇按使用时间分摊，帐篷按入住人分组，超市优惠券只抵扣那张小票的消费。最后，每个人都能看到自己的明细和应付金额。
 
-应用采用 React、TypeScript、FastAPI 和 SQLite。手动分账、Excel 解析和导出均可离线使用。图片识别和 Excel 模型核对需要另行配置兼容 Chat Completions 的服务。
+[快速开始](#快速开始) · [本地开发](#本地开发) · [识别配置](#识别配置) · [Excel 模板](frontend/public/bill-template.xlsx) · [问题反馈](https://github.com/Stars-world/Bill-spliter/issues)
 
-## Docker 部署
+![爱拼拼示例账单：营地租赁、拆分的帐篷费用和四人分配汇总](docs/preview.png)
 
-在仓库根目录执行以下命令。首次构建需要访问基础镜像仓库、Debian、npm 和 PyPI。
+## 功能
 
-```sh
-docker build -t split-bill:local .
-docker volume create split-bill-data
-docker run -d --name split-bill --restart unless-stopped -p 127.0.0.1:8769:8769 -v split-bill-data:/app/data split-bill:local
-```
+- **按小票记账**：一张账单容纳多个账目，分别显示小计。可手动录入、导入 Excel，或批量上传小票图片。
+- **逐项分配**：点选参与人，选择均分、按份数分配或自定义金额。多件商品可拆为不同组，拖动气泡即可交换金额或份数。
+- **折扣与退款**：折扣和实付双向换算。整单优惠券按同一账目内每人的消费占比分摊，也可手动指定减免额。
+- **识别与校对**：实时显示识别结果，按原顺序核对不确定的条目。离开页面后任务仍在服务器运行，可从历史记录继续校对。
+- **结果清单**：按成员筛选明细，导出一张宽 2160 像素的 PNG 长图。支持系统分享的移动浏览器还可以分享图片。
 
-打开 [http://127.0.0.1:8769](http://127.0.0.1:8769)。使用 `docker logs -f split-bill` 查看日志。镜像内含编译后的网页、Python 运行环境和 FFmpeg。镜像更新后，用相同的数据卷重建容器即可继续使用原账单。
+手动分账、Excel 解析和导出都不需要模型密钥。应用界面为简体中文，金额以人民币显示。
 
-如果本机已运行开发服务，可将宿主机端口改为 `-p 127.0.0.1:8770:8769`，浏览器改用 8770 端口。测试容器请使用独立数据卷，不要让两个服务同时写入同一个数据库。
+## 快速开始
 
-无法访问 Docker Hub 时，可用以下命令替换上面的构建命令，通过 `NODE_IMAGE` 和 `PYTHON_IMAGE` 指定基础镜像来源。构建仍需访问 `ghcr.io` 获取 uv。
+安装 [Docker](https://docs.docker.com/get-started/get-docker/) 和 Git，在终端执行：
 
 ```sh
-docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PYTHON_IMAGE=mirror.gcr.io/library/python:3.12-slim-bookworm -t split-bill:local .
+git clone https://github.com/Stars-world/Bill-spliter.git
+cd Bill-spliter
+docker build -t bill-spliter:local .
+docker volume create bill-spliter-data
+docker run -d --name bill-spliter --restart unless-stopped -p 127.0.0.1:8769:8769 -v bill-spliter-data:/app/data bill-spliter:local
 ```
 
-需要局域网访问时，把端口映射改成 `-p 8769:8769`。**所有能访问服务的人都能查看和修改全部账单、查看小票并使用已配置的模型额度。** 请限制在可信网络内，或在反向代理层配置身份认证。代理需支持流式响应，关闭 SSE 和 NDJSON 响应缓冲，并为多图上传预留至少 33 MiB 请求体空间。
+打开 [http://127.0.0.1:8769](http://127.0.0.1:8769)。查看启动日志：`docker logs -f bill-spliter`。端口已被占用时，可将映射改成 `-p 127.0.0.1:8770:8769`，再访问 8770 端口。
 
-### 使用已有数据库或启用模型
+### 试试示例账单
 
-命名卷适用于新实例。迁移已有实例时，先停止原服务，备份整个 `data/`，再将该目录挂载到 `/app/data`。容器进程使用 UID/GID `10001:10001`，需要对数据目录及数据库文件有读写权限。使用 Linux 宿主机时可通过 `--user UID:GID` 指定有相应权限的账户。
+1. 打开「海边露营计划」。第一项「营地使用费」特意留作待分配，点选四个人，每人应付 ¥25.00。
+2. 查看「双人帐篷」的两个分组，再看「烧烤采购」中的满减券。它不会抵扣其他账目的费用。
+3. 点击「结果清单」并选择「保存」。点选成员切换明细的显隐，再点击「导出图片」，图片里只保留选中的成员。
 
-在仓库根目录准备 `data/` 和 `config/recognition.toml` 后，可用以下命令启动。该命令和上面的命名卷命令任选其一。仅使用本地功能时可省略第二个 `--mount`。
+> [!IMPORTANT]
+> **应用没有内置登录或账单访问隔离。** 默认端口映射只允许本机访问。若改为 `-p 8769:8769`，所有能连到服务的人都可以查看和修改账单、查看小票、使用已配置的模型额度。请只在可信网络内使用，或在反向代理层配置身份认证和 HTTPS。
 
-```sh
-docker run -d --name split-bill --restart unless-stopped -p 127.0.0.1:8769:8769 --mount "type=bind,source=${PWD}/data,target=/app/data" --mount "type=bind,source=${PWD}/config/recognition.toml,target=/app/config/recognition.toml,readonly" split-bill:local
-```
+## 本地开发
 
-## 本地运行
+需要 Python 3.12、[uv](https://docs.astral.sh/uv/)、Node.js 22.12+ 或 24。大图识别需要支持 MJPEG 的 FFmpeg，Docker 镜像已包含它。
 
-准备 Python 3.12、[uv](https://docs.astral.sh/uv/)、Node.js 22.12+ 或 24。要使用大图识别，请将支持 MJPEG 的 FFmpeg 加入服务进程的 `PATH`。
+在仓库根目录执行：
 
 ```sh
 uv sync --locked
@@ -51,45 +54,68 @@ npm --prefix frontend run build
 uv run --locked server.py --host 127.0.0.1 --port 8769
 ```
 
-再次启动只需执行最后一条命令。需要监听所有 IPv4 地址时使用 `--host 0.0.0.0`。修改前端源码后重新构建即可。开发时也可另开终端执行 `npm --prefix frontend run dev`，Vite 将 `/api` 转发到本机 8769 端口。
+再次启动只需最后一行。开发前端时保留后端进程，在另一终端执行 `npm --prefix frontend run dev`。Vite 会将 `/api` 转发到本机 8769 端口。直接由后端提供网页时，修改前端后需重新构建。
 
-## 数据与配置
+## 识别配置
 
-| 位置 | 用途 |
+此步骤可选。将 [config/recognition.example.toml](config/recognition.example.toml) 复制为 `config/recognition.toml`，按服务商要求填写，不要覆盖已有配置。
+
+| 字段 | 用途 |
 | --- | --- |
-| `data/bills.sqlite3` | 账单、常用成员、识别历史、缩略图和模型输入图。首次启动自动建库 |
-| `data/backups/` | 可选的本地备份存放位置。建议另存一份到其他设备 |
-| `config/recognition.toml` | 仅由后端读取的模型地址、模型名和密钥。首次配置时复制[配置示例](config/recognition.example.toml)并填写实际值 |
+| `endpoint` | 支持 Chat Completions 的 HTTPS 地址，以 `/v1` 或 `/v1/chat/completions` 结尾 |
+| `chat_model` | 网页小票识别与 Excel 核对使用的模型。图片识别需要支持图像输入和流式输出 |
+| `ocr_model` | 旧版逐图识别接口 `POST /api/recognize` 使用的模型 |
+| `api_key` | 服务端密钥，仅保存在本机配置中，不要提交到 Git |
 
-| 环境变量 | 用法 |
-| --- | --- |
-| `BILL_DB` | 覆盖 SQLite 文件路径，容器内应指向持久化目录 |
-| `BILL_RECOGNITION_CONFIG` | 覆盖后端 TOML 文件路径。服务每次请求时读取 |
-| `BILL_NO_EXAMPLES` | 首次建库前设为 `1` 可从空库开始。默认只创建「海边露营计划」一张示例账单，常用成员为空 |
+使用 Docker 时，先准备好文件，再将以下选项加在 `docker run` 的镜像名之前。已有容器需要保留原数据卷并重建容器才能添加挂载。
 
-示例仅第一项「营地使用费」待分配。点选参与人即可均分，再打开「结果清单」筛选成员并导出图片。其他条目展示按份数分配、自定义金额、分组拆分、折扣、退款和两种优惠券分摊方式。示例人物仅属于该账单，删除示例后重启不会重新生成。
-
-每个 SQLite 库同时只运行一个主服务进程。备份或恢复前请等待识别结束、停止服务，再复制数据库及同目录的 SQLite 附属文件。启动后核对账单和识别历史。服务重启时会把未完成的识别标记为失败。
-
-图片识别会将选中的小票发给配置的服务。启用 Excel 核对时，后端发送条目序号和前六列文本，成员列和工作簿保留在本地。请妥善保管包含图片和个人信息的数据库及备份。
-
-## 项目结构
-
-```text
-backend/                 FastAPI、金额计算、导入和识别服务
-  prompts/               三种识别与核对提示词
-frontend/                Vite 工程和 npm 锁文件
-  src/                   React 组件、交互和样式
-  public/                品牌图标、插图和 Excel 模板
-config/                  可公开的配置示例和本地私有配置
-data/                    首次启动生成的本地数据目录
-docs/                    文件格式、计算规则及接口文档
-server.py                主服务启动入口
-pyproject.toml, uv.lock   Python 依赖及锁定版本
-Dockerfile               多阶段镜像构建入口
+```sh
+--mount "type=bind,source=${PWD}/config/recognition.toml,target=/app/config/recognition.toml,readonly"
 ```
 
-Git 和 Docker 构建上下文均排除数据库、实际模型配置、本地归档、依赖缓存及构建产物。
+图片识别会将选中的小票发给配置的服务。启用 Excel 核对时，只发送条目序号和前六列文本，不发送成员列或工作簿原文件。多图上传时，反向代理请求体上限建议至少为 33 MiB，并关闭 SSE 和 NDJSON 响应缓冲。
 
-- [Excel 模板与分账计算规则](docs/excel.md)
-- [模型配置、识别历史、独立 HTTP 接口与 Python 调用](docs/recognition.md)
+## 草稿与数据
+
+| 位置 | 保存内容 |
+| --- | --- |
+| 浏览器 `localStorage` | 当前站点的账单编辑草稿，不跨浏览器、设备、域名或端口同步 |
+| `data/bills.sqlite3` | 已保存的账单、常用成员、识别历史、缩略图和模型输入图。Docker 中位于 `/app/data` |
+| `config/recognition.toml` | 后端按请求读取的私有配置，不打包进镜像 |
+
+- **编辑与保存**：离开编辑页时选择「保存」提交整张账单，「丢弃」清除草稿，或点 × 继续编辑。刷新或关闭浏览器不会提交；重开时，只有服务器版本未变才自动恢复草稿，否则打开服务器最新版。
+- **导入**：识别任务、校对记录和确认导入直接写入服务器。导入后在编辑页执行「撤销」属于新的本地修改，需再次保存。
+- **备份与升级**：每个数据库只运行一个主服务进程。备份前等待识别结束、停止服务并复制整个数据目录。升级时复用原数据卷；旧部署若使用 `split-bill-data`，请继续挂载该卷，不要换成新的空卷。
+
+<details>
+<summary>环境变量、目录挂载和备用构建参数</summary>
+
+| 环境变量 | 用途 |
+| --- | --- |
+| `BILL_DB` | 自定义 SQLite 文件路径，容器内应指向持久化目录 |
+| `BILL_RECOGNITION_CONFIG` | 自定义后端配置文件路径 |
+| `BILL_NO_EXAMPLES` | 首次建库前设为 `1` 可跳过示例账单 |
+
+要使用已有的本地数据目录，请用 `--mount "type=bind,source=${PWD}/data,target=/app/data"` 替换命名卷参数。容器默认以 UID/GID `10001:10001` 运行，需有数据目录读写权限和配置文件读取权限。在 Linux 上也可用 `--user UID:GID` 指定合适的账户。
+
+Docker Hub 不可用时，可替换基础镜像来源。首次构建仍需访问 ghcr.io、Debian、npm 和 PyPI。
+
+```sh
+docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim --build-arg PYTHON_IMAGE=public.ecr.aws/docker/library/python:3.12-slim-bookworm -t bill-spliter:local .
+```
+
+</details>
+
+## 项目结构与文档
+
+| 路径 | 内容 |
+| --- | --- |
+| [frontend/](frontend/) | React、TypeScript、Vite，包含编辑器、导入校对和图片导出 |
+| [backend/](backend/) | FastAPI、SQLite、分账计算、Excel 解析和识别任务 |
+| [server.py](server.py) · [Dockerfile](Dockerfile) | 本地启动入口和多阶段容器构建 |
+| [Excel 与计算规则](docs/excel.md) | 模板格式、优惠券、金额精度与分摊尾差 |
+| [识别服务接口](docs/recognition.md) | 模型配置、流式事件、历史记录、HTTP 与 Python 独立调用 |
+
+## 反馈与贡献
+
+欢迎提交 [Issue](https://github.com/Stars-world/Bill-spliter/issues) 或 Pull Request。报告分账问题时，请附脱敏后的最小示例、预期金额和实际金额；请勿上传真实小票、数据库或 API 密钥。

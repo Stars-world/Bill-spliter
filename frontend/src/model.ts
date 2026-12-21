@@ -23,7 +23,7 @@ export type Imported = {
   members: string[]
   items: (Omit<Item, 'adjustment' | 'parts'> & { shares: Shares; amount: number; locked?: Part['locked'] })[]
 }
-export type Save = (project: Project) => Promise<boolean>
+export type Save = (project: Project, consumeEntry?: boolean) => Promise<Bill | undefined>
 export type SaveRoster = (members: string[]) => Promise<boolean>
 export type Notify = (text: string) => void
 
@@ -36,9 +36,8 @@ export const sum = (weights: Shares) => Object.values(weights).reduce((total, va
 export const emptyPart = (quantity: string): Part => ({ quantity, shares: {}, note: '', mode: 'equal', locked: {} })
 export const isPending = (item: Item) => item.parts.some(part => part.mode !== 'spend' && (part.review || !Object.keys(part.shares).length))
 export const receiptName = (item: Item) => item.receipt || '账目 1'
-export const modeLabel = { equal: '均分', ratio: '比例', manual: '自定义', spend: '按金额比例' }
+export const modeLabel = { equal: '均分', ratio: '比例', manual: '自定义', spend: '按金额' }
 export const couponModes = ['spend', 'manual'] as const
-export const couponLabel = { spend: '整单按金额比例', manual: '自定义金额' }
 export const percentage = (amount: number, total: number) => `${Number((amount * 100 / total).toFixed(2))}%`
 export const getValue = <Value,>(record: Record<string, Value>, key: string) => Object.hasOwn(record, key) ? record[key] : undefined
 export function partName(item: Item, index: number) {

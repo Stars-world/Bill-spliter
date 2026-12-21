@@ -1,7 +1,8 @@
 [project]
-name = "split-bill"
+name = "Bill-spliter"
 version = "0.1.0"
 description = "爱拼拼 · 支持小票识别与 Excel 导入的多人分账应用"
+readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.116,<1",
@@ -14,3 +15,7 @@ dependencies = [
     "python-multipart>=0.0.22,<1",
     "httpx>=0.28,<1",
 ]
+
+[project.urls]
+Repository = "https://github.com/Stars-world/Bill-spliter"
+Issues = "https://github.com/Stars-world/Bill-spliter/issues"

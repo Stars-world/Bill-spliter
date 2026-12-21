@@ -7,6 +7,7 @@ import { ReceiptReview } from './ReceiptReview'
 import { go, yuan, type Bill, type Imported } from './model'
 import { bySequence, isActive, isComplete, jobPath, recognizeWorkbook, type Job, type WorkbookPreview } from './recognition'
 import { useRecognition } from './useRecognition'
+import { returnFromImport } from './useBillNavigation'
 import { Modal } from './ui'
 import './import.css'
 
@@ -206,7 +207,7 @@ export function ImportPage({ bill, jobId, initialFiles, busy, submit }: Props) {
   }
   function back() {
     if (jobId && fromList.current) history.back()
-    else location.replace('#/' + (jobId ? importPath : bill.id))
+    else returnFromImport(bill.id, !!jobId)
   }
   async function startRecognition() {
     setError('')

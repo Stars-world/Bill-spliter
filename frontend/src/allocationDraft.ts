@@ -26,18 +26,18 @@ function priorityOrder(order: string[], members: string[]) {
   return Array.from(new Set([...order, ...members])).filter(person => members.includes(person))
 }
 
-function automaticAmounts(draft: Draft, members: string[], amount: number, basis?: Shares): Shares {
+export function automaticAmounts(draft: Pick<Draft, 'mode' | 'weights' | 'order'>, members: string[], amount: number, basis?: Shares): Shares {
   if (!members.length) return {}
   const priority = draft.mode === 'spend' ? members : priorityOrder(draft.order, members)
   if (draft.mode === 'equal') {
     const unit = Math.trunc(amount / priority.length)
     const extra = amount % priority.length
-    return Object.fromEntries(priority.map((name, index) => [name, unit + (index === 0 ? extra : 0)]))
+    return Object.fromEntries(priority.map((name, index) => [name, unit + (index === 0 ? extra : 0) || 0]))
   }
   const weights = draft.mode === 'spend' ? basis : draft.weights
   if (!weights || !sum(weights)) return {}
   const portions = apportion(amount, priority.map(person => weights[person]))
-  return Object.fromEntries(priority.map((name, index) => [name, portions[index]]))
+  return Object.fromEntries(priority.map((name, index) => [name, portions[index] || 0]))
 }
 
 export function allocationDraft(draft: Draft, members: string[], quantity: string, amount: number, basis?: Shares) {

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { Allocation } from './Allocation'
 import { MemberButtons } from './ItemForms'
-import { couponLabel, couponModes, emptyPart, receiptName, type Item, type Shares } from './model'
+import { couponModes, emptyPart, modeLabel, receiptName, type Item, type Shares } from './model'
 import { asInput, decimalInput } from './pricing'
 import { PriceInput } from './PriceFields'
 import { Actions, Modal } from './ui'
@@ -56,7 +56,7 @@ export function CouponForm({ item, receipts, members, busy, close, submit, remov
         </div>
         <div className="segments" aria-label="优惠券分配方式">{couponModes.map(mode =>
           <button type="button" key={mode} aria-pressed={manual === (mode === 'manual')} onClick={() => setManual(mode === 'manual')}>
-            {couponLabel[mode]}
+            {modeLabel[mode]}
           </button>)}</div>
         {manual && (members.length ? <MemberButtons members={members} shares={shares} toggle={person => {
           const nextShares = { ...shares }

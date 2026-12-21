@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, CircleAlert, FolderOpen, LoaderCircle, Plane, Plus, Soup, TentTree, Trash2, X } from 'lucide-react'
 import { api, go, yuan, type Bill, type HomeData, type Notify, type Project, type SaveRoster, type Summary } from './model'
-import { Confirm, Faces, ProjectModal, Roster } from './ui'
+import { Confirm, Faces, Modal, ProjectModal, Roster } from './ui'
+import { cacheDraft, changeProject, clearDraft, insertItems, modified as hasChanges, newEntry, openDraft, withItems, type Editing, type Entry } from './billDraft'
+import { useBillNavigation } from './useBillNavigation'
 import { Editor } from './Editor'
 import { Settlement } from './Settlement'
 import './style.css'
@@ -44,6 +46,7 @@ function Home({ data, refresh, notify, saveRoster, active }: {
     if (!dialog || dialog === 'create') return
     try {
       await api(`projects/${dialog.id}?version=${dialog.version}`, 'DELETE')
+      clearDraft(dialog.id)
       close(); refresh()
     } catch (error) { notify((error as Error).message) }
   }
@@ -82,13 +85,18 @@ function Home({ data, refresh, notify, saveRoster, active }: {
 }
 
 function App() {
-  const [route, setRoute] = useState(location.hash)
   const [home, setHome] = useState<HomeData>()
-  const [bill, setBill] = useState<Bill>()
+  const [editing, setEditing] = useState<Editing>()
+  const [leaveError, setLeaveError] = useState('')
+  const [cacheFailed, setCacheFailed] = useState(false)
   const [message, setMessage] = useState('')
   const [failure, setFailure] = useState('')
   const [revision, setRevision] = useState(0)
+  const [editorKey, setEditorKey] = useState(0)
+  const editSequence = useRef(0)
   const [busy, setBusy] = useState(false)
+  const dirty = !!editing && hasChanges(editing)
+  const { route, navigate, destination, cancel, proceed, replace } = useBillNavigation(dirty, busy)
   const [activeJobs, setActiveJobs] = useState<string[]>([])
   const saving = useRef(false)
   const timer = useRef<number>(0)
@@ -98,6 +106,10 @@ function App() {
     timer.current = window.setTimeout(() => setMessage(''), 5500)
   }, [])
   const [id, section, jobId] = route.replace(/^#\/?/, '').split('/')
+  const current = editing?.bill.id === id ? editing?.bill : undefined
+  const importing = section === 'import'
+  const settle = section === 'settlement' && current && !current.result.pending && current.project.items.length > 0
+  const editorPage = !section && !!id
   const refresh = () => setRevision(value => value + 1)
   useEffect(() => {
     const root = document.documentElement
@@ -120,30 +132,49 @@ function App() {
       document.removeEventListener('wheel', wheel)
     }
   }, [])
+  useLayoutEffect(() => {
+    setMessage('')
+    if (id) window.scrollTo(0, 0)
+  }, [id, section, jobId])
   useEffect(() => {
-    const change = () => {
-      if (busy || saving.current || location.hash === route) return
-      setRoute(location.hash); setMessage('')
-    }
-    change()
-    window.addEventListener('hashchange', change)
-    return () => window.removeEventListener('hashchange', change)
-  }, [busy, route])
-  useLayoutEffect(() => { if (id) window.scrollTo(0, 0) }, [id, section, jobId])
+    const resume = (event: PageTransitionEvent) => { if (event.persisted) refresh() }
+    window.addEventListener('pageshow', resume)
+    return () => window.removeEventListener('pageshow', resume)
+  }, [])
+  useEffect(() => {
+    if (!busy && !(dirty && cacheFailed)) return
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [busy, dirty, cacheFailed])
+  useLayoutEffect(() => {
+    if (current && section && !importing && !settle) replace(id)
+  }, [current, section, importing, settle, id])
   useEffect(() => {
     let active = true
+    const sequence = editSequence.current
+    const initial = current
     setFailure('')
+    if (initial && !editorPage) return
     Promise.all([api<HomeData>('home'), id ? api<Bill>(`projects/${id}`) : undefined])
       .then(([data, selected]) => {
-        if (!active) return
-        setHome(data); setBill(selected)
+        if (!active || sequence !== editSequence.current) return
+        setHome(data)
+        setCacheFailed(false)
+        if (!selected) return setEditing(undefined)
+        const state = editorPage ? openDraft(selected) : { saved: selected, bill: selected }
+        if (initial && initial.version === selected.version && initial.updated === selected.updated && !dirty && !hasChanges(state)) return
+        setEditorKey(value => value + 1)
+        setEditing(state)
+        if (hasChanges(state)) notify('已恢复本机草稿')
       })
-      .catch(error => { if (active) setFailure(error.message) })
+      .catch(error => {
+        if (!active || sequence !== editSequence.current) return
+        if (initial) notify('未能获取最新版本，请检查网络连接')
+        else setFailure(error.message)
+      })
     return () => { active = false }
-  }, [id, revision])
-  const current = bill?.id === id ? bill : undefined
-  const settle = section === 'settlement' && current && !current.result.pending && current.project.items.length > 0
-  const importing = section === 'import'
+  }, [id, revision, editorPage])
   useEffect(() => {
     if (importing) return
     const request = new AbortController()
@@ -173,29 +204,104 @@ function App() {
       return true
     } catch (error) { notify((error as Error).message); return false }
   }
-  const save = async (project: Project) => {
-    if (!current || saving.current) return false
+  function updateDraft(next: Editing) {
+    editSequence.current++
+    setEditing(next)
+    try {
+      cacheDraft(next)
+      setCacheFailed(false)
+    } catch (error) {
+      setCacheFailed(true)
+      notify(error instanceof DOMException ? '浏览器无法缓存草稿，请在关闭前保存账单' : (error as Error).message)
+    }
+  }
+  function changeEntry(entry?: Entry) {
+    if (editing) updateDraft({ ...editing, entry })
+  }
+  async function persist(project: Project) {
+    if (!editing || saving.current) return
+    editSequence.current++
     saving.current = true; setBusy(true)
     try {
-      const next = { ...project, settled: false }
-      const saved = await api<Bill>(`projects/${id}?version=${current.version}`, 'PUT', next)
-      setBill(saved)
-      return true
-    } catch (error) { notify((error as Error).message); return false }
-    finally { saving.current = false; setBusy(false) }
+      const saved = await api<Bill>(`projects/${id}?version=${editing.saved.version}`, 'PUT', { ...project, settled: false })
+      clearDraft(id, editing.saved.version)
+      setEditing({ saved, bill: saved })
+      setCacheFailed(false)
+      return saved
+    } finally { saving.current = false; setBusy(false) }
+  }
+  async function save(project: Project, consumeEntry = false) {
+    if (!editing || saving.current) return
+    try {
+      if (importing) return await persist(withItems(project, project.items))
+      const next = changeProject(editing, project)
+      if (consumeEntry) next.entry = undefined
+      updateDraft(next)
+      return next.bill
+    } catch (error) { notify((error as Error).message) }
+  }
+  function stay() {
+    if (saving.current) return
+    setLeaveError('')
+    cancel()
+  }
+  async function leave(saveChanges: boolean) {
+    if (!editing || !destination || saving.current) return
+    setLeaveError('')
+    let target = editing.saved
+    if (saveChanges) {
+      try {
+        const { project } = editing.bill
+        const candidate = editing.entry ? withItems(project, insertItems(project.items, [newEntry(editing.entry, project)]).items) : project
+        const saved = await persist(candidate)
+        if (!saved) return
+        target = saved
+      } catch (error) {
+        setLeaveError((error as Error).message)
+        return
+      }
+    } else {
+      editSequence.current++
+      clearDraft(id, editing.saved.version)
+      setCacheFailed(false)
+      setEditing({ bill: target, saved: target })
+    }
+    if (!destination.hash.startsWith('#/' + id + '/import')) setEditorKey(value => value + 1)
+    if (destination.hash === '#/' + id + '/settlement' && (target.result.pending || !target.project.items.length)) {
+      cancel()
+      notify('账单尚未完成分配，暂时无法查看结果清单')
+      return
+    }
+    proceed()
+  }
+  function homeLink(event: React.MouseEvent<HTMLAnchorElement>) {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+    event.preventDefault()
+    navigate('')
   }
   return <>
     <header className="top"><div className="wrap">
-      <a className="brand" href="#/"><img alt="爱拼拼" src="/brand.svg" width="1668" height="486" /></a>
-      {current && !section && <a className="back" href="#/"><ArrowLeft />全部账单</a>}
+      <a className="brand" href="#/" onClick={homeLink}><img alt="爱拼拼" src="/brand.svg" width="1668" height="486" /></a>
+      {current && !section && <a className="back" href="#/" onClick={homeLink}><ArrowLeft />全部账单</a>}
       <span className="spacer" />
+      {dirty && <span className={'draft-status' + (cacheFailed ? ' red' : '')} role="status">{cacheFailed ? '未缓存' : '未保存'}</span>}
       {home && <Roster roster={home.members} saveRoster={saveRoster} />}
     </div></header>
     {failure ? <div className="empty"><CircleAlert />{failure}<a href="#/" className="btn" onClick={refresh}>返回首页</a></div>
       : !home || (id && !current) ? <div role="status" className="empty"><LoaderCircle className="spinner" />加载中…</div>
       : !current ? <Home data={home} refresh={refresh} notify={notify} saveRoster={saveRoster} active={activeJobs} />
       : settle ? <Settlement bill={current} notify={notify} />
-      : <Editor key={id} bill={current} importing={importing} jobId={jobId} recognizing={activeJobs.includes(id)} roster={home.members} busy={busy} save={save} notify={notify} saveRoster={saveRoster} />}
+      : <Editor key={editorKey} bill={current} importing={importing} jobId={jobId} recognizing={activeJobs.includes(id)} roster={home.members} busy={busy}
+          save={save} notify={notify} saveRoster={saveRoster} navigate={navigate} entry={editing?.entry} changeEntry={changeEntry} />}
+    {destination && <Modal title="有未保存的修改" close={stay}>
+      <div className="dialog-body confirm">离开前是否保存对「{current?.project.title}」的修改？
+        {leaveError && <p className="red" role="alert">{leaveError}</p>}
+      </div>
+      <footer className="actions" aria-busy={busy}>
+        <button className="btn push red" disabled={busy} onClick={() => leave(false)}>丢弃</button>
+        <button className="btn primary" disabled={busy} onClick={() => leave(true)}>{busy ? '保存中…' : '保存'}</button>
+      </footer>
+    </Modal>}
     {message && createPortal(<div role="alert" className="toast"><CircleAlert />{message}
       <button className="icon" title="关闭提示" onClick={() => setMessage('')}><X /></button></div>,
     document.querySelector('dialog[open]') || document.body)}

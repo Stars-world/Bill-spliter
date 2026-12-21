@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { newEntry, type Entry } from './billDraft'
 import { Plus, TicketPercent, Trash2, X } from 'lucide-react'
-import { emptyPart, receiptName, yuan, type Item, type Part, type Shares } from './model'
+import { emptyPart, modeLabel, receiptName, yuan, type Item, type Part, type Shares } from './model'
 import type { WorkbookPreview } from './recognition'
 import { Actions, memberTone, Modal, ShortName } from './ui'
 import { apportion, decimalInput, initialPrice, pricePreview, repricedParts } from './pricing'
@@ -19,7 +20,7 @@ export function MemberButtons({ members, shares, amounts, toggle, disabled, high
 
 type ItemFormProps = {
   item?: Item; close: () => void; submit: (item: Item, more: boolean) => Promise<boolean>; remove?: () => void
-  members: string[]; busy: boolean; draftKey?: string; receipts?: string[]
+  members: string[]; busy: boolean; entry?: Entry; changeEntry?: (entry?: Entry) => void; receipts?: string[]
 }
 
 function initialValues(item?: Item, receipt?: string) {
@@ -29,25 +30,21 @@ function initialValues(item?: Item, receipt?: string) {
   }
 }
 
-export function ItemForm({ item, close, submit, remove, members, busy, draftKey, receipts = [] }: ItemFormProps) {
+export function ItemForm({ item, close, submit, remove, members, busy, entry, changeEntry, receipts = [] }: ItemFormProps) {
   const inline = !item
-  const [fields, setFields] = useState<ReturnType<typeof initialValues>>(() => {
-    const saved = draftKey && sessionStorage.getItem(draftKey)
-    const draft = saved && JSON.parse(saved)
-    return draft?.pricing ? draft : initialValues(item, receipts.at(-1))
-  })
+  const [fields, setFields] = useState<Entry>(() => entry ?? initialValues(item, receipts.at(-1)))
   const receipt = fields.receipt && receipts.includes(fields.receipt) ? fields.receipt : receipts.at(-1) || '账目 1'
   const { name, pricing, note, selected } = fields
   const { price, quantity } = pricing
-  const change = (patch: Partial<typeof fields>) => setFields(previous => ({ ...previous, ...patch }))
+  function change(patch: Partial<Entry>) {
+    const next = { ...fields, ...patch }
+    setFields(next)
+    const { pricing } = next
+    const filled = next.name || pricing.price || pricing.paidText || next.note || pricing.discountText || next.selected.length || pricing.quantity !== '1'
+    changeEntry?.(filled ? next : undefined)
+  }
   const [extras, setExtras] = useState(!!note)
   const nameRef = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    if (!draftKey) return
-    if (name || price || pricing.paidText || note || pricing.discountText || selected.length || quantity !== '1')
-      sessionStorage.setItem(draftKey, JSON.stringify(fields))
-    else sessionStorage.removeItem(draftKey)
-  }, [draftKey, fields])
   const preview = pricePreview(pricing)
   const invalid = preview.amount === undefined || !name.trim()
   const shares = Object.fromEntries(selected.filter(person => members.includes(person)).map(person => [person, 1]))
@@ -57,11 +54,10 @@ export function ItemForm({ item, close, submit, remove, members, busy, draftKey,
   const save = async (more = false) => {
     if (invalid || busy) return
     const units = decimalInput(quantity)
-    const parts = item ? repricedParts(item.parts, units, preview.amount) : [{ ...emptyPart(units), shares }]
-    const next = { name: name.trim(), price: decimalInput(price), quantity: units, receipt, discount: preview.discount,
-      note: note.trim(), adjustment: !!item?.adjustment && units === '1' && !preview.discount, parts }
+    const next = item ? { name: name.trim(), price: decimalInput(price), quantity: units, receipt, discount: preview.discount,
+      note: note.trim(), adjustment: item.adjustment && units === '1' && !preview.discount,
+      parts: repricedParts(item.parts, units, preview.amount) } : newEntry(fields, { members, receipts })
     if (await submit(next, more)) {
-      if (draftKey) sessionStorage.removeItem(draftKey)
       if (more) {
         setFields(initialValues(undefined, receipt)); setExtras(false)
         requestAnimationFrame(() => nameRef.current?.focus())
@@ -84,7 +80,7 @@ export function ItemForm({ item, close, submit, remove, members, busy, draftKey,
   if (inline) return <form className="inline-item" onSubmit={event => { event.preventDefault(); save() }}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing || busy) return
-      if (event.key === 'Escape') close()
+      if (event.key === 'Escape') { changeEntry?.(); close() }
       if (event.key === 'Enter' && event.target instanceof HTMLInputElement) { event.preventDefault(); save(true) }
     }}>
     {receiptSelect}<div className="draft-fields">
@@ -95,7 +91,7 @@ export function ItemForm({ item, close, submit, remove, members, busy, draftKey,
       <div className="draft-actions">
         {!extras && <button className="link" type="button" onClick={() => setExtras(true)}>添加备注</button>}
         <button className="btn primary" type="submit" disabled={invalid || busy} aria-busy={busy && !invalid} title="按 Enter 添加并继续录入">添加</button>
-        <button className="icon" type="button" title="取消添加" disabled={busy} onClick={() => { if (draftKey) sessionStorage.removeItem(draftKey); close() }}><X /></button>
+        <button className="icon" type="button" title="取消添加" disabled={busy} onClick={() => { changeEntry?.(); close() }}><X /></button>
       </div>
     </div>
   </form>
@@ -119,34 +115,42 @@ export function SplitForm({ item, amount, available, submit, close, busy }: {
 }) {
   const quantity = Number(item.quantity)
   const maxGroups = Math.min(available, quantity)
-  function distribute(count: number) {
-    const base = Math.floor(quantity / count)
-    return Array.from({ length: count }, (_, index) => String(base + Number(index >= count - quantity % count)))
-  }
-  const [groups, setGroups] = useState(() => distribute(maxGroups))
-  const [edited, setEdited] = useState(false)
-  const [visible, setVisible] = useState(30)
+  const [groups, setGroups] = useState(() => [String(Math.floor(quantity / 2)), String(Math.ceil(quantity / 2))])
+  const groupList = useRef<HTMLDivElement>(null)
   const units = groups.map(Number)
   const used = units.reduce((sum, value) => sum + value, 0)
   const validSize = (value: string) => /^\d+$/.test(value) && Number(value) > 0
   const validSizes = groups.every(validSize)
   const valid = validSizes && used === quantity && groups.length >= 2 && groups.length <= maxGroups
   const amounts = valid ? apportion(amount, units) : []
+  function balance(next: string[], target: number) {
+    const fixed = next.filter((_, position) => position !== target)
+    if (fixed.every(validSize)) {
+      const remaining = quantity - fixed.reduce((sum, size) => sum + Number(size), 0)
+      next[target] = String(Math.max(1, remaining))
+    }
+    setGroups(next)
+  }
   function remove(index: number) {
-    setGroups(edited ? groups.filter((_, position) => position !== index) : distribute(groups.length - 1))
+    const next = groups.filter((_, position) => position !== index)
+    balance(next, next.length - 1)
   }
   function add() {
-    if (!edited) return setGroups(distribute(groups.length + 1))
-    setGroups([...groups, used < quantity ? String(quantity - used) : '1'])
+    const next = [...groups, '1']
+    let source = groups.length - 1
+    while (source > 0 && units[source] === 1) source--
+    next[source] = String(units[source] - 1)
+    setGroups(next)
+    requestAnimationFrame(() => {
+      const list = groupList.current
+      if (list) list.scrollTop = list.scrollHeight
+    })
   }
   function edit(index: number, value: string) {
     const next = [...groups]
     next[index] = value
-    if (groups.length === 2 && validSize(value)) {
-      const rest = quantity - Number(value)
-      if (rest > 0) next[1 - index] = String(rest)
-    }
-    setEdited(true); setGroups(next)
+    const last = next.length - 1
+    balance(next, index === last ? last - 1 : last)
   }
   return <Modal title="拆分条目" close={close}>
     <form onSubmit={event => {
@@ -155,17 +159,16 @@ export function SplitForm({ item, amount, available, submit, close, busy }: {
     }}>
       <div className="dialog-body">
         <strong>{item.name} × {quantity}</strong>
-        <div className="split-groups">
-          {groups.slice(0, visible).map((size, index) => <div key={index} className="flex split-line">
+        <div className="split-groups" ref={groupList}>
+          {groups.map((size, index) => <div key={index} className="flex split-line">
             <span>第 {index + 1} 组</span><input aria-label={`第 ${index + 1} 组数量`} inputMode="numeric" required value={size} maxLength={4} aria-invalid={!validSize(size)}
               onChange={event => edit(index, event.target.value)} />件
             <strong>{valid ? yuan(amounts[index]) : '—'}</strong>
             <button type="button" className="icon" disabled={groups.length <= 2} title="移除此组" onClick={() => remove(index)}><X /></button>
           </div>)}
-          {groups.length > visible && <button className="link" type="button" onClick={() => setVisible(visible + 30)}>显示更多</button>}
         </div>
         <div className="flex split-total">
-          <button type="button" className="link" disabled={groups.length >= maxGroups || !validSizes} onClick={add}><Plus />添加分组</button>
+          <button type="button" className="link" disabled={groups.length >= maxGroups || !valid} onClick={add}><Plus />添加分组</button>
           <span className={'push ' + (!valid ? 'red' : '')} role="status">{!validSizes ? '每组件数须为正整数' :
             used === quantity ? `合计 ${quantity} 件` : `${used < quantity ? '还差' : '超出'} ${Math.abs(used - quantity)} 件`}</span>
         </div>
@@ -196,7 +199,7 @@ export function ExcelPreview({ data, pending, busy, toggle }: {
       <td className={row.coupon ? 'red' : ''}>{yuan(row.amount)}</td>
       <td>{Object.keys(row.shares).length ? Object.entries(row.shares).map(([name, weight], position) =>
         <span key={name}>{position > 0 && '、'}<ShortName name={name} peers={data.members} />{row.coupon ? ` 减 ${Math.abs(Number(row.locked?.[name]))} 元`
-          : Object.values(row.shares).some(value => value !== 1) && ` ${weight} 份`}</span>) : row.coupon ? '整单按金额比例' : '待分配'}</td>
+          : Object.values(row.shares).some(value => value !== 1) && ` ${weight} 份`}</span>) : row.coupon ? modeLabel.spend : '待分配'}</td>
     </tr>)}</tbody>
   </table></div>
 }

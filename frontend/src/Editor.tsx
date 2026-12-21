@@ -1,20 +1,23 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { ArrowRight, ChevronDown, ChevronRight, FilePlus2, FileUp, ListFilter, Merge, Plus,
   LoaderCircle, ReceiptText, ShoppingBasket, TicketPercent, Trash2, Undo2, UserRoundPlus, X } from 'lucide-react'
 import { Allocation } from './Allocation'
+import { insertItems, type Entry } from './billDraft'
 import { CouponForm } from './CouponForm'
 import { ItemForm, MemberButtons, SplitForm } from './ItemForms'
 import { ImportPage, type ImportBatch } from './ImportPage'
+import { returnFromImport } from './useBillNavigation'
 import { ItemTitle, usePreview } from './Preview'
 import { Actions, Confirm, Faces, memberTone, Modal, ProjectModal, selectNumericInput, ShortName } from './ui'
 import { memberTheme } from './exportPng'
-import { emptyPart, go, isPending, modeLabel, money, partName, percentage, receiptName, sum, yuan,
+import { emptyPart, isPending, modeLabel, money, partName, percentage, receiptName, sum, yuan,
   type Bill, type Item, type Notify, type Project, type Save, type SaveRoster, type Shares } from './model'
 import { combineParts, grossCents, reviewMessage } from './pricing'
 
 type Dialog = 'setup' | 'add-receipt' | 'remove-receipt' | 'edit' | 'allocate' | 'split' | 'cart' | 'coupon'
 type Props = {
   bill: Bill; importing: boolean; jobId?: string; recognizing: boolean; roster: string[]; busy: boolean; save: Save; notify: Notify; saveRoster: SaveRoster
+  navigate: (path: string) => void; entry?: Entry; changeEntry: (entry?: Entry) => void
 }
 const pageSize = 40
 
@@ -81,11 +84,9 @@ function locate(index: number, highlight = false, position?: number) {
   })
 }
 
-export function Editor({ bill, importing, jobId, recognizing, roster, busy, save, saveRoster, notify }: Props) {
-  const [selection, setSelection] = useState<Project>()
-  const [undo, setUndo] = useState<{ previous: Project; label: string; version: number; page: number }>()
-  const submitting = useRef(false)
-  const project = selection ?? bill.project
+export function Editor({ bill, importing, jobId, recognizing, roster, busy, save, saveRoster, notify, navigate, entry, changeEntry }: Props) {
+  const [undo, setUndo] = useState<{ previous: Project; label: string; applied: Bill; page: number }>()
+  const project = bill.project
   const { result } = bill
   const { items, members, receipts } = project
   const priceWidth = Math.min(87, Math.max(49, ...items.map(item => item.coupon ? 0 : 11 + item.price.length * 8)))
@@ -98,7 +99,7 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     subtotals.set(receipt, (subtotals.get(receipt) || 0) + result.rows[index].amount)
   })
   const [dialog, setDialog] = useState<Dialog | null>(null)
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState(!!entry)
   const [target, setTarget] = useState(0)
   const [partIndex, setPartIndex] = useState(0)
   const [pendingRows, setPendingRows] = useState<number[]>()
@@ -142,30 +143,21 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
   const last = Math.max(0, Math.ceil(rows.length / pageSize) - 1)
   const now = Math.min(page, last)
   const close = () => setDialog(null)
-  const saving = busy || !!selection
-  const draftKey = `aipinpin:${bill.id}:entry`
+  const saving = busy
   useEffect(() => {
-    if (importing) return
+    if (importing) {
+      setAdding(false)
+      setDialog(null)
+      setPendingRows(undefined)
+      return
+    }
+    if (entry) setAdding(true)
     setFiles([])
     if (importFocus.current !== null) {
       locate(importFocus.current, true)
       importFocus.current = null
     }
   }, [importing])
-  useEffect(() => {
-    if (!saving) return
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [saving])
-  useEffect(() => {
-    if (!selection || busy || submitting.current) return
-    submitting.current = true
-    save(selection).then(success => {
-      submitting.current = false
-      setSelection(latest => success && latest !== selection ? latest : undefined)
-    })
-  }, [selection, busy, save])
   function open(kind: Dialog, index = 0, position = 0) {
     preview.hide()
     setTarget(index); setPartIndex(position); setDialog(kind)
@@ -184,15 +176,16 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     return () => window.clearTimeout(timer)
   }, [undo])
   async function restore() {
-    if (!undo || saving || undo.version !== bill.version) return
+    if (!undo || saving || undo.applied !== bill) return
     if (await save(undo.previous)) {
       setPendingRows(undefined); setPage(undo.page); setUndo(undefined)
     }
   }
-  async function commit(changed: Item[], options: { members?: string[]; receipts?: string[]; focus?: number; undo?: string } = {}) {
+  async function commit(changed: Item[], options: { members?: string[]; receipts?: string[]; focus?: number; undo?: string; consumeEntry?: boolean } = {}) {
     const next = { ...project, items: changed, members: options.members ?? members, receipts: options.receipts ?? receipts }
-    if (!await save(next)) return false
-    if (options.undo) setUndo({ previous: bill.project, label: options.undo, version: bill.version + 1, page: now })
+    const applied = await save(next, options.consumeEntry)
+    if (!applied) return false
+    if (options.undo) setUndo({ previous: bill.project, label: options.undo, applied, page: now })
     close()
     if (changed.length !== items.length || options.receipts || options.focus !== undefined) setPendingRows(undefined)
     if (options.focus !== undefined) {
@@ -229,31 +222,23 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     return commit(items.filter((_, index) => index !== target), { undo: current.coupon ? '已删除优惠券' : '已删除条目' })
   }
   function insert(entries: Item[], nextMembers: string[], remove?: number) {
-    const remaining = items.filter((_, index) => index !== remove)
-    const receipt = receiptName(entries[0])
-    let offset = remaining.length
-    while (offset && receiptName(remaining[offset - 1]) !== receipt) offset--
-    if (!offset) offset = remaining.length
-    remaining.splice(offset, 0, ...entries)
-    return commit(remaining, { members: nextMembers, focus: offset })
+    const { items: remaining, offset } = insertItems(items, entries, remove)
+    return commit(remaining, { members: nextMembers, focus: offset, consumeEntry: adding && remove === undefined && !entries[0].coupon })
   }
   function quick(index: number, position: number, name: string) {
-    setSelection(previous => {
-      const base = previous ?? bill.project
-      const changed = [...base.items]
-      const parts = [...changed[index].parts]
-      const currentPart = parts[position]
-      const shares = { ...currentPart.shares, [name]: 1 }
-      const legacy = currentPart.mode !== 'manual' && Object.keys(currentPart.locked).length > 0
-      const locked = legacy && !currentPart.review ? Object.fromEntries(Object.entries(result.rows[index].parts[position].allocations)
-        .map(([person, cents]) => [person, (cents / 100).toFixed(2)])) : { ...currentPart.locked }
-      if (Object.hasOwn(currentPart.shares, name)) { delete shares[name]; delete locked[name] }
-      const order = currentPart.order?.filter(person => Object.hasOwn(shares, person))
-      const mode = legacy ? 'manual' : currentPart.mode
-      parts[position] = { ...currentPart, mode, shares, locked, order, review: mode !== 'equal' }
-      changed[index] = { ...changed[index], parts }
-      return { ...base, items: changed, settled: false }
-    })
+    const changed = [...items]
+    const parts = [...changed[index].parts]
+    const currentPart = parts[position]
+    const shares = { ...currentPart.shares, [name]: 1 }
+    const legacy = currentPart.mode !== 'manual' && Object.keys(currentPart.locked).length > 0
+    const locked = legacy && !currentPart.review ? Object.fromEntries(Object.entries(result.rows[index].parts[position].allocations)
+      .map(([person, cents]) => [person, (cents / 100).toFixed(2)])) : { ...currentPart.locked }
+    if (Object.hasOwn(currentPart.shares, name)) { delete shares[name]; delete locked[name] }
+    const order = currentPart.order?.filter(person => Object.hasOwn(shares, person))
+    const mode = legacy ? 'manual' : currentPart.mode
+    parts[position] = { ...currentPart, mode, shares, locked, order, review: mode !== 'equal' }
+    changed[index] = { ...changed[index], parts }
+    void save({ ...project, items: changed, settled: false })
   }
   function combine(index: number) {
     const merged = combineParts(items[index], result.rows[index].parts)
@@ -263,8 +248,8 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
   }
   function showImport(dropped: File[] = []) {
     if (saving || dialog) return
-    preview.hide(); setAdding(false); setFiles(dropped)
-    go(`${bill.id}/import`)
+    preview.hide(); setFiles(dropped)
+    navigate(`${bill.id}/import`)
   }
   async function importItems(batches: ImportBatch[]) {
     const nextMembers = [...new Set([...members, ...batches.flatMap(batch => batch.members)])]
@@ -286,19 +271,19 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     const changed = [...groups.values()].flat()
     const focus = changed.indexOf(imported.find(isPending) || imported[0])
     if (await commit(changed, { members: nextMembers, focus, undo: `已导入 ${imported.length} 项` })) {
-      location.replace(`#/${bill.id}`)
+      returnFromImport(bill.id)
     }
   }
   function checkout() {
     close(); preview.hide()
-    if (adding) return formFocus()
+    if (adding && !entry) return formFocus()
     if (result.pending) {
       const unassigned = items.findIndex(isPending)
       if (unassigned >= 0) return jumpTo(unassigned, true)
       notify('优惠券所在账目没有正消费金额，请添加商品或改用自定义金额')
       return jumpTo(items.findIndex((_, index) => pending(index)), true)
     }
-    go(`${bill.id}/settlement`)
+    navigate(`${bill.id}/settlement`)
   }
   function formFocus() {
     requestAnimationFrame(() => {
@@ -308,16 +293,97 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     })
   }
   if (importing) return <ImportPage bill={bill} jobId={jobId} initialFiles={files} busy={saving} submit={importItems} />
-  function receiptHeader(name: string) {
+  const visibleReceipts = new Map<string, number[]>()
+  for (const { receipt, index } of rows.slice(now * pageSize, (now + 1) * pageSize)) {
+    if (!visibleReceipts.has(receipt)) visibleReceipts.set(receipt, [])
+    if (index !== undefined) visibleReceipts.get(receipt)!.push(index)
+  }
+  function receiptHeader(name: string, hasItems: boolean) {
     const index = receipts.indexOf(name)
     const theme = memberTheme(index)
-    return <header key={'receipt-' + name} id={'receipt-' + index} className="receipt-bar flex"
-      style={{ color: theme.text, backgroundColor: theme.tint, borderLeftColor: theme.stripe }}>
-      <ReceiptText /><strong>{name}</strong>
-      <button className="icon delete-bill" aria-label={'删除账目 ' + name} title="删除此账目" disabled={saving}
-        onClick={() => open('remove-receipt', index)}><Trash2 /></button>
-      <span className="push">小计 {yuan(subtotals.get(name) ?? 0)}</span>
+    return <header className="receipt-heading">
+      <div id={'receipt-' + index} className="receipt-bar flex"
+        style={{ color: theme.text, backgroundColor: theme.tint, borderLeftColor: theme.stripe }}>
+        <div className="receipt-title flex">
+          <ReceiptText /><strong>{name}</strong>
+          <button className="icon delete-bill" aria-label={'删除账目 ' + name} title="删除此账目" disabled={saving}
+            onClick={() => open('remove-receipt', index)}><Trash2 /></button>
+        </div>
+        <span className="push">小计 <b>{yuan(subtotals.get(name) ?? 0)}</b></span>
+      </div>
+      {hasItems && <div className="item-grid table-label">
+        <span>条目名称</span><span>金额</span><span>参与分配</span><span>分配方式</span>
+      </div>}
     </header>
+  }
+  function renderItem(index: number, receipt: string) {
+    const item = items[index]
+    const row = result.rows[index]
+    const grouped = item.parts.length > 1
+    const discount = item.discount ? grossCents(item) - row.amount : 0
+    const multiple = Number(item.quantity) > 1
+    const edit = () => open('edit', index)
+    const split = () => {
+      if (!multiple) return notify('无法继续拆分')
+      if (grouped) return notify('请先组合，再重新拆分')
+      if (!Number.isInteger(Number(item.quantity))) return notify('只能按整数件拆分')
+      if (partCount >= 10000) return notify('每张账单最多 10000 笔')
+      open('split', index)
+    }
+    const description = <div className="description">
+        <ItemTitle name={item.name} disabled={saving} edit={edit} info={preview.info(item.name)} />
+        {item.coupon ? <span className="coupon-tag"><TicketPercent />优惠券</span> : <div className="unit-line">
+          <button className="unit-price" title="修改单价" disabled={saving} onClick={edit}>{item.price ? `¥${item.price}` : '—'}</button>
+          <button className="quantity" title="拆分条目" disabled={saving} onClick={split}>× {item.quantity}</button>
+        </div>}
+        {(item.note || (!grouped && item.parts[0].note)) && <div className="note text-note">{[item.note, !grouped && item.parts[0].note].filter(Boolean).join(' · ')}</div>}
+      </div>
+    const amount = <button className={'amount ' + (item.coupon ? 'red' : '')} title="修改金额"
+        disabled={saving} onClick={edit}><span className="price-value">{yuan(row.amount)}</span>
+        {discount > 0 && <span className="discount" title={`已减免 ${yuan(discount)}`}>
+          {item.discount.endsWith('%') ? <><span className="muted">{money(discount)}</span><span>-{item.discount}</span></> : `-${money(discount)}`}
+        </span>}
+      </button>
+    const children = item.parts.map((part, position) => {
+      const resultPart = row.parts[position]
+      const spend = part.mode === 'spend'
+      const basis = resultPart.basis || {}
+      const basisTotal = sum(basis)
+      const combination = allocationText(resultPart.allocations)
+      const related = preview.member && Object.hasOwn(spend ? resultPart.allocations : part.shares, preview.member)
+      const id = grouped ? `item-${index}-${position}` : `item-${index}`
+      const mode = Object.keys(part.locked).length ? 'manual' : part.mode
+      const allocate = () => item.coupon || Object.keys(part.shares).length ? open('allocate', index, position) : notify('请先选择参与分配的成员')
+      return <div key={id} id={id} tabIndex={-1} className={`item-grid item-row${grouped ? ' split-child' : ''}${related ? ' related' : ''}${part.review ? ' needs-review' : ''}`}>
+        {grouped ? <><div className="description"><span className="child-label">第 {position + 1} 组 × {part.quantity}</span>
+          {part.note && <div className="note">{part.note}</div>}</div>
+          <button className="amount" title="编辑条目总金额" disabled={saving} onClick={edit}>{yuan(resultPart.amount)}</button></> : <>{description}{amount}</>}
+        <div className="assignment">
+          <div className="assign-cell">
+            {!members.length ? addMembers : spend ? <div className="chips">
+              {basisTotal ? members.filter(person => Object.hasOwn(basis, person)).map(person =>
+                <span className="chip automatic" data-tone={memberTone(person)} key={person} data-preview={preview.member === person || undefined}
+                  title={`${person} ${yuan(resultPart.allocations[person])}`}><ShortName name={person} peers={members} />{percentage(basis[person], basisTotal)}</span>)
+                : <span className="coupon-wait">{incompleteReceipts.has(receipt) ? '等待商品分配' : '暂无可分摊消费'}</span>}
+            </div> : <MemberButtons members={members} shares={part.shares} amounts={resultPart.allocations} highlight={preview.member}
+              disabled={saving} toggle={name => quick(index, position, name)} />}
+          </div>
+          <button className={'method' + (part.review ? ' invalid' : '')} disabled={saving || !members.length} aria-busy={saving && !!members.length}
+            title={part.review ? reviewMessage(part, resultPart.amount) : combination || '设置分配方式'} onClick={allocate}>
+            <span className="mode flex" data-mode={mode}>{modeLabel[mode]}<ChevronDown /></span>
+            {part.review ? <span className="combination">分配错误，请修改</span> : !!combination && <span className="combination">{combination}</span>}
+          </button>
+        </div>
+      </div>
+    })
+    if (!grouped) return children[0]
+    return <div key={index} className="split-family">
+      <div className="item-grid item-row split-parent" id={`item-${index}`} tabIndex={-1}>
+        {description}{amount}<div className="assign-cell">已拆分 · {item.parts.length} 组</div>
+        <button className="method merge-button" disabled={saving} title="组合各组分配" onClick={() => combine(index)}><Merge />组合</button>
+      </div>
+      {children}
+    </div>
   }
   const assigned = sum(result.totals)
   const checkoutButton = <button className="btn primary large" disabled={!items.length || saving} aria-busy={saving && !!items.length} onClick={checkout}>
@@ -355,99 +421,31 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     </div>
     <div className="workspace">
       <div className="bill-column">
-        <section className={'panel item-list' + (dragging ? ' dragging' : '')}
+        <section className={'item-list' + (dragging ? ' dragging' : '')}
           style={{ '--price-width': `${priceWidth}px`, '--member-count': members.length } as CSSProperties}
           onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDragging(true) } }}
           onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false) }}
           onDrop={event => { event.preventDefault(); setDragging(false); showImport(Array.from(event.dataTransfer.files)) }}>
-          {rows.slice(now * pageSize, (now + 1) * pageSize).map(({ receipt, index }, offset, visible) => {
-            const showReceipt = !offset || visible[offset - 1].receipt !== receipt
-            if (index === undefined) return receiptHeader(receipt)
-            const item = items[index]
-            const row = result.rows[index]
-            const grouped = item.parts.length > 1
-            const discount = item.discount ? grossCents(item) - row.amount : 0
-            const multiple = Number(item.quantity) > 1
-            const edit = () => open('edit', index)
-            const split = () => {
-              if (!multiple) return notify('无法继续拆分')
-              if (grouped) return notify('请先组合，再重新拆分')
-              if (!Number.isInteger(Number(item.quantity))) return notify('只能按整数件拆分')
-              if (partCount >= 10000) return notify('每张账单最多 10000 笔')
-              open('split', index)
-            }
-            const description = <div className="description">
-                <ItemTitle name={item.name} disabled={saving} edit={edit} info={preview.info(item.name)} />
-                {item.coupon ? <span className="coupon-tag"><TicketPercent />优惠券</span> : <div className="unit-line">
-                  <button className="unit-price" title="修改单价" disabled={saving} onClick={edit}>{item.price ? `¥${item.price}` : '—'}</button>
-                  <button className="quantity" title="拆分条目" disabled={saving} onClick={split}>× {item.quantity}</button>
-                </div>}
-                {(item.note || (!grouped && item.parts[0].note)) && <div className="note text-note">{[item.note, !grouped && item.parts[0].note].filter(Boolean).join(' · ')}</div>}
-              </div>
-            const amount = <button className={'amount ' + (item.coupon ? 'red' : '')} title="修改金额"
-                disabled={saving} onClick={edit}><span className="price-value">{yuan(row.amount)}</span>
-                {discount > 0 && <span className="discount" title={`已减免 ${yuan(discount)}`}>
-                  {item.discount.endsWith('%') ? <><span className="muted">{money(discount)}</span><span>-{item.discount}</span></> : `-${money(discount)}`}
-                </span>}
-              </button>
-            const children = item.parts.map((part, position) => {
-              const resultPart = row.parts[position]
-              const spend = part.mode === 'spend'
-              const basis = resultPart.basis || {}
-              const basisTotal = sum(basis)
-              const combination = allocationText(resultPart.allocations)
-              const related = preview.member && Object.hasOwn(spend ? resultPart.allocations : part.shares, preview.member)
-              const id = grouped ? `item-${index}-${position}` : `item-${index}`
-              const mode = Object.keys(part.locked).length ? 'manual' : part.mode
-              const allocate = () => item.coupon || Object.keys(part.shares).length ? open('allocate', index, position) : notify('请先选择参与分配的成员')
-              return <div key={id} id={id} tabIndex={-1} className={`item-grid item-row${grouped ? ' split-child' : ''}${related ? ' related' : ''}${part.review ? ' needs-review' : ''}`}>
-                {grouped ? <><div className="description"><span className="child-label">第 {position + 1} 组 × {part.quantity}</span>
-                  {part.note && <div className="note">{part.note}</div>}</div>
-                  <button className="amount" title="编辑条目总金额" disabled={saving} onClick={edit}>{yuan(resultPart.amount)}</button></> : <>{description}{amount}</>}
-                <div className="assignment">
-                  <div className="assign-cell">
-                    {!members.length ? addMembers : spend ? <div className="chips">
-                      {basisTotal ? members.filter(person => Object.hasOwn(basis, person)).map(person =>
-                        <span className="chip automatic" data-tone={memberTone(person)} key={person} data-preview={preview.member === person || undefined}
-                          title={`${person} ${yuan(resultPart.allocations[person])}`}><ShortName name={person} peers={members} />{percentage(basis[person], basisTotal)}</span>)
-                        : <span className="coupon-wait">{incompleteReceipts.has(receipt) ? '等待商品分配' : '暂无可分摊消费'}</span>}
-                    </div> : <MemberButtons members={members} shares={part.shares} amounts={resultPart.allocations} highlight={preview.member}
-                      disabled={busy && !selection} toggle={name => quick(index, position, name)} />}
-                  </div>
-                  <button className={'method' + (part.review ? ' invalid' : '')} disabled={saving || !members.length} aria-busy={saving && !!members.length}
-                    title={part.review ? reviewMessage(part, resultPart.amount) : combination || '设置分配方式'} onClick={allocate}>
-                    <span className="mode flex" data-mode={mode}>{item.coupon && mode === 'manual' ? '自定义金额' : modeLabel[mode]}<ChevronDown /></span>
-                    {part.review ? <span className="combination">分配错误，请修改</span> : !!combination && <span className="combination">{combination}</span>}
-                  </button>
-                </div>
-              </div>
-            })
-            return <Fragment key={index}>
-              {showReceipt && <>
-                {receiptHeader(receipt)}
-                <div className="item-grid table-label"><span>条目名称</span><span>金额</span><span>参与分配</span><span>分配方式</span></div>
-              </>}
-              {!grouped ? children[0] : <div className="split-family">
-              <div className="item-grid item-row split-parent" id={`item-${index}`} tabIndex={-1}>
-                {description}{amount}<div className="assign-cell">共 {item.parts.length} 组</div>
-                <button className="method merge-button" disabled={saving} title="组合各组分配" onClick={() => combine(index)}><Merge />组合</button>
-              </div>{children}</div>}
-            </Fragment>
-          })}
-          {adding ? <ItemForm members={members} receipts={receipts} busy={saving} draftKey={draftKey} close={() => setAdding(false)}
-            submit={async (item, more) => {
-              if (!await insert([item], members)) return false
-              if (more) formFocus()
-              else setAdding(false)
-              return true
-            }} /> : <div className="add-actions">
-            <button className="add-line" title="添加条目" onClick={() => { setAdding(true); formFocus() }}><Plus />添加条目</button>
-            <button className="add-line" title="添加优惠券" disabled={saving} onClick={() => open('coupon')}><TicketPercent />添加优惠券</button>
-          </div>}
-          {last > 0 && <div className="pager flex">
-            <button className="btn push" onClick={() => { setPage(now - 1); window.scrollTo(0, 0) }} disabled={!now}>上一页</button>
-            {now + 1} / {last + 1}<button className="btn" disabled={now === last} onClick={() => { setPage(now + 1); window.scrollTo(0, 0) }}>下一页</button>
-          </div>}
+          {Array.from(visibleReceipts, ([receipt, indices]) => <section key={receipt} className="panel receipt-card" aria-label={receipt}>
+            {receiptHeader(receipt, indices.length > 0)}
+            {indices.map(index => renderItem(index, receipt))}
+          </section>)}
+          <div className="panel item-tools">
+            {adding ? <ItemForm members={members} receipts={receipts} busy={saving} entry={entry} changeEntry={changeEntry} close={() => setAdding(false)}
+              submit={async (item, more) => {
+                if (!await insert([item], members)) return false
+                if (more) formFocus()
+                else setAdding(false)
+                return true
+              }} /> : <div className="add-actions">
+              <button className="add-line" title="添加条目" onClick={() => { setAdding(true); formFocus() }}><Plus />添加条目</button>
+              <button className="add-line" title="添加优惠券" disabled={saving} onClick={() => open('coupon')}><TicketPercent />添加优惠券</button>
+            </div>}
+            {last > 0 && <div className="pager flex">
+              <button className="btn push" onClick={() => { setPage(now - 1); window.scrollTo(0, 0) }} disabled={!now}>上一页</button>
+              {now + 1} / {last + 1}<button className="btn" disabled={now === last} onClick={() => { setPage(now + 1); window.scrollTo(0, 0) }}>下一页</button>
+            </div>}
+          </div>
         </section>
         {!adding && <button className="btn add-receipt" disabled={saving} onClick={() => open('add-receipt')}>
           <FilePlus2 />添加新账单
@@ -457,24 +455,24 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     </div>
     <div className="mobile-cart"><button className="plain" onClick={() => open('cart')}><ShoppingBasket />已分配 {yuan(assigned)}<ChevronRight /></button>
       <div className="compact-totals">{members.map(name => preview.person(name, 'compact'))}</div>{checkoutButton}</div>
-    {dialog === 'setup' && <ProjectModal roster={roster} project={project} close={close} submit={save} saveRoster={saveRoster} />}
+    {dialog === 'setup' && <ProjectModal roster={roster} project={project} close={close} submit={async next => !!await save(next)} saveRoster={saveRoster} />}
     {dialog === 'add-receipt' && <NewReceipt receipts={receipts} busy={saving} close={close} submit={addReceipt} />}
     {dialog === 'remove-receipt' && <Confirm close={close} title="删除账目" ok="确认删除" confirm={removeReceipt}>
       确认删除「{receipts[target]}」{subtotals.has(receipts[target]) && <>及其中的全部 {items.filter(item => receiptName(item) === receipts[target]).length} 个条目</>}？
     </Confirm>}
     {dialog === 'coupon' && <CouponForm close={close} members={members} receipts={receipts} busy={saving} submit={item => insert([item], members)} />}
-    {dialog === 'edit' && (current.coupon
+    {dialog === 'edit' && current && (current.coupon
       ? <CouponForm close={close} members={members} receipts={receipts} busy={saving} item={current} submit={replace} remove={removeCurrent} />
       : <ItemForm close={close} members={members} receipts={receipts} busy={saving} item={current} submit={saveItem} remove={removeCurrent} />)}
-    {dialog === 'split' && <SplitForm item={current} busy={saving} amount={result.rows[target].amount} available={10001 - partCount}
+    {dialog === 'split' && current && <SplitForm item={current} busy={saving} amount={result.rows[target].amount} available={10001 - partCount}
       close={close} submit={parts => commit(items.map((item, index) => index === target ? { ...item, parts } : item), { undo: '已拆分条目' })} />}
-    {dialog === 'allocate' && <Allocation name={partName(current, partIndex)} part={current.parts[partIndex]} busy={saving}
+    {dialog === 'allocate' && current?.parts[partIndex] && <Allocation name={partName(current, partIndex)} part={current.parts[partIndex]} busy={saving}
       members={members}
       result={result.rows[target].parts[partIndex]} close={close}
       submit={next => replace({ ...current, parts: current.parts.map((part, position) => position === partIndex ? next : part) })} />}
     {dialog === 'cart' && <Modal title="分配汇总" close={() => { preview.hide(); close() }}><div className="cart mobile-sheet">{cart('dialog')}</div></Modal>}
     {preview.render()}
-    {undo?.version === bill.version && !dialog && <div role="status" className="toast undo-toast">{undo.label}
+    {undo?.applied === bill && !dialog && <div role="status" className="toast undo-toast">{undo.label}
       <button className="link" disabled={saving} onClick={restore}><Undo2 />撤销</button>
       <button className="icon" title="关闭提示" onClick={() => setUndo(undefined)}><X /></button>
     </div>}

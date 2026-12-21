@@ -17,6 +17,8 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project --no-cache --no-python-downloads
 
 FROM ${PYTHON_IMAGE}
+LABEL org.opencontainers.image.title="Bill-spliter" \
+    org.opencontainers.image.source="https://github.com/Stars-world/Bill-spliter"
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:${PATH}"
