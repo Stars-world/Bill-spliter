@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { ArrowRight, ChevronDown, ChevronRight, FilePlus2, FileUp, ListFilter, Merge, Plus,
+import { ArrowRight, ChevronDown, ChevronRight, FilePlus2, FileUp, ListFilter, Merge, Pencil, Plus,
   LoaderCircle, ReceiptText, ShoppingBasket, TicketPercent, Trash2, Undo2, UserRoundPlus, X } from 'lucide-react'
 import { Allocation } from './Allocation'
-import { insertItems, type Entry } from './billDraft'
+import { insertItems, type Entry, type Save } from './billDraft'
 import { CouponForm } from './CouponForm'
 import { ItemForm, MemberButtons, SplitForm } from './ItemForms'
 import { ImportPage, type ImportBatch } from './ImportPage'
@@ -11,10 +11,10 @@ import { ItemTitle, usePreview } from './Preview'
 import { Actions, Confirm, Faces, memberTone, Modal, ProjectModal, selectNumericInput, ShortName } from './ui'
 import { memberTheme } from './exportPng'
 import { emptyPart, isPending, modeLabel, money, partName, percentage, receiptName, sum, yuan,
-  type Bill, type Item, type Notify, type Project, type Save, type SaveRoster, type Shares } from './model'
+  type Bill, type Item, type Notify, type Project, type SaveRoster, type Shares } from './model'
 import { combineParts, grossCents, reviewMessage } from './pricing'
 
-type Dialog = 'setup' | 'add-receipt' | 'remove-receipt' | 'edit' | 'allocate' | 'split' | 'cart' | 'coupon'
+type Dialog = 'setup' | 'rename-project' | 'add-receipt' | 'rename-receipt' | 'remove-receipt' | 'edit' | 'allocate' | 'split' | 'cart' | 'coupon'
 type Props = {
   bill: Bill; importing: boolean; jobId?: string; recognizing: boolean; roster: string[]; busy: boolean; save: Save; notify: Notify; saveRoster: SaveRoster
   navigate: (path: string) => void; entry?: Entry; changeEntry: (entry?: Entry) => void
@@ -38,27 +38,31 @@ function receiptRows({ receipts, items }: Project, pendingRows?: number[]) {
   return rows
 }
 
-function NewReceipt({ receipts, close, busy, submit }: {
-  receipts: string[]; close: () => void; busy: boolean; submit: (name: string) => void
+function NameForm({ original, receipts, close, busy, submit }: {
+  original?: string; receipts?: string[]; close: () => void; busy: boolean; submit: (name: string) => void
 }) {
+  const creating = original === undefined
+  const label = receipts ? '账单' : '账本'
   const [name, setName] = useState(() => {
+    if (original !== undefined || !receipts) return original ?? ''
     let number = receipts.length + 1
     while (receipts.includes('账目 ' + number)) number++
     return '账目 ' + number
   })
-  const duplicate = receipts.includes(name.trim())
-  const invalid = !name.trim() || duplicate
-  return <Modal title="添加新账单" close={close}>
+  const trimmed = name.trim()
+  const duplicate = trimmed !== original && receipts?.includes(trimmed)
+  const invalid = !trimmed || trimmed === original || duplicate
+  return <Modal title={creating ? '添加新账单' : '重命名' + label} close={close}>
     <form onSubmit={event => {
       event.preventDefault()
-      if (!invalid && !busy) submit(name.trim())
+      if (!invalid && !busy) submit(trimmed)
     }}>
       <div className="dialog-body">
-        <label>账目名称<input data-initial required maxLength={48} value={name} aria-invalid={duplicate}
+        <label>{creating ? '账目' : label}名称<input data-initial required maxLength={48} value={name} aria-invalid={duplicate}
           onFocus={event => event.target.select()} onChange={event => setName(event.target.value)} /></label>
-        {duplicate && <div role="alert" className="warning">账目名称已存在，请换个名称</div>}
+        {duplicate && <div role="alert" className="warning">账单名称已存在，请换个名称</div>}
       </div>
-      <Actions close={close} ok="添加" disabled={invalid} busy={busy} />
+      <Actions close={close} ok={creating ? '添加' : '保存'} disabled={invalid} busy={busy} />
     </form>
   </Modal>
 }
@@ -110,12 +114,13 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     if (!heading) return
     const group = heading.querySelector<HTMLElement>('.project-heading')!
     const title = heading.querySelector('h1')!
+    const rename = group.querySelector<HTMLElement>('.rename')!
     const faces = Array.from(group.querySelectorAll<HTMLElement>('.faces .avatar'))
     faces.slice(0, 2).forEach(face => { face.hidden = false })
     const fit = () => {
       delete heading.dataset.compact
       if (faces.length > 2) {
-        const available = group.clientWidth - title.scrollWidth - parseFloat(getComputedStyle(group).columnGap)
+        const available = group.clientWidth - title.scrollWidth - rename.offsetWidth - 2 * parseFloat(getComputedStyle(group).columnGap)
         const first = faces[0].getBoundingClientRect()
         const step = faces[1].getBoundingClientRect().left - first.left
         const visible = Math.max(2, 1 + Math.floor((available - first.width) / step))
@@ -183,7 +188,7 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
   }
   async function commit(changed: Item[], options: { members?: string[]; receipts?: string[]; focus?: number; undo?: string; consumeEntry?: boolean } = {}) {
     const next = { ...project, items: changed, members: options.members ?? members, receipts: options.receipts ?? receipts }
-    const applied = await save(next, options.consumeEntry)
+    const applied = await save(next, options.consumeEntry ? { entry: undefined } : undefined)
     if (!applied) return false
     if (options.undo) setUndo({ previous: bill.project, label: options.undo, applied, page: now })
     close()
@@ -200,6 +205,19 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     if (!await commit(items, { receipts: [...receipts, name] })) return
     setPage(Math.floor(receiptRows(project).length / pageSize))
     requestAnimationFrame(() => document.getElementById('receipt-' + receipts.length)?.scrollIntoView({ block: 'nearest' }))
+  }
+  async function renameProject(title: string) {
+    if (await save({ ...project, title })) close()
+  }
+  async function renameReceipt(name: string) {
+    const previous = receipts[target]
+    const next = {
+      ...project,
+      receipts: receipts.map(receipt => receipt === previous ? name : receipt),
+      items: items.map(item => receiptName(item) === previous ? { ...item, receipt: name } : item),
+    }
+    const draft = entry?.receipt === previous ? { ...entry, receipt: name } : entry
+    if (await save(next, { entry: draft })) close()
   }
   function removeReceipt() {
     if (saving) return
@@ -306,6 +324,8 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
         style={{ color: theme.text, backgroundColor: theme.tint, borderLeftColor: theme.stripe }}>
         <div className="receipt-title flex">
           <ReceiptText /><strong>{name}</strong>
+          <button className="icon rename" aria-label={'重命名账单 ' + name} title="重命名账单" disabled={saving}
+            onClick={() => open('rename-receipt', index)}><Pencil /></button>
           <button className="icon delete-bill" aria-label={'删除账目 ' + name} title="删除此账目" disabled={saving}
             onClick={() => open('remove-receipt', index)}><Trash2 /></button>
         </div>
@@ -405,6 +425,8 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
   return <main className="wrap editor" aria-busy={saving} onFocus={selectNumericInput}>
     <div className="page-heading" ref={headingRef}>
       <div className="flex project-heading"><h1 title={project.title}>{project.title}</h1>
+        <button className="icon rename" aria-label="重命名账本" title="重命名账本" disabled={saving}
+          onClick={() => open('rename-project')}><Pencil /></button>
         {members.length ? <button className="plain project-settings" title="编辑账单和参与成员" aria-label="账单设置" disabled={saving}
           onClick={() => open('setup')}><Faces members={members} limit={members.length} /></button> : addMembers}
       </div>
@@ -456,7 +478,9 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     <div className="mobile-cart"><button className="plain" onClick={() => open('cart')}><ShoppingBasket />已分配 {yuan(assigned)}<ChevronRight /></button>
       <div className="compact-totals">{members.map(name => preview.person(name, 'compact'))}</div>{checkoutButton}</div>
     {dialog === 'setup' && <ProjectModal roster={roster} project={project} close={close} submit={async next => !!await save(next)} saveRoster={saveRoster} />}
-    {dialog === 'add-receipt' && <NewReceipt receipts={receipts} busy={saving} close={close} submit={addReceipt} />}
+    {dialog === 'rename-project' && <NameForm original={project.title} busy={saving} close={close} submit={renameProject} />}
+    {dialog === 'add-receipt' && <NameForm receipts={receipts} busy={saving} close={close} submit={addReceipt} />}
+    {dialog === 'rename-receipt' && <NameForm original={receipts[target]} receipts={receipts} busy={saving} close={close} submit={renameReceipt} />}
     {dialog === 'remove-receipt' && <Confirm close={close} title="删除账目" ok="确认删除" confirm={removeReceipt}>
       确认删除「{receipts[target]}」{subtotals.has(receipts[target]) && <>及其中的全部 {items.filter(item => receiptName(item) === receipts[target]).length} 个条目</>}？
     </Confirm>}

@@ -23,7 +23,6 @@ export type Imported = {
   members: string[]
   items: (Omit<Item, 'adjustment' | 'parts'> & { shares: Shares; amount: number; locked?: Part['locked'] })[]
 }
-export type Save = (project: Project, consumeEntry?: boolean) => Promise<Bill | undefined>
 export type SaveRoster = (members: string[]) => Promise<boolean>
 export type Notify = (text: string) => void
 

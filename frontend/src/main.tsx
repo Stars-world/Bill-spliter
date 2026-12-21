@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { ArrowLeft, CircleAlert, FolderOpen, LoaderCircle, Plane, Plus, Soup, TentTree, Trash2, X } from 'lucide-react'
 import { api, go, yuan, type Bill, type HomeData, type Notify, type Project, type SaveRoster, type Summary } from './model'
 import { Confirm, Faces, Modal, ProjectModal, Roster } from './ui'
-import { cacheDraft, changeProject, clearDraft, insertItems, modified as hasChanges, newEntry, openDraft, withItems, type Editing, type Entry } from './billDraft'
+import { cacheDraft, changeProject, clearDraft, insertItems, modified as hasChanges, newEntry, openDraft, withItems, type Editing, type Entry, type Save } from './billDraft'
 import { useBillNavigation } from './useBillNavigation'
 import { Editor } from './Editor'
 import { Settlement } from './Settlement'
@@ -230,12 +230,12 @@ function App() {
       return saved
     } finally { saving.current = false; setBusy(false) }
   }
-  async function save(project: Project, consumeEntry = false) {
+  const save: Save = async (project, draft) => {
     if (!editing || saving.current) return
     try {
       if (importing) return await persist(withItems(project, project.items))
       const next = changeProject(editing, project)
-      if (consumeEntry) next.entry = undefined
+      if (draft) next.entry = draft.entry
       updateDraft(next)
       return next.bill
     } catch (error) { notify((error as Error).message) }

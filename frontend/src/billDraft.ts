@@ -4,6 +4,7 @@ import { decimalInput, pricePreview, type PriceDraft } from './pricing'
 
 export type Entry = { name: string; pricing: PriceDraft; note: string; selected: string[]; receipt?: string }
 export type Editing = { saved: Bill; bill: Bill; entry?: Entry }
+export type Save = (project: Project, draft?: { entry: Entry | undefined }) => Promise<Bill | undefined>
 type Cached = RecordInfo & { project: Project; entry?: Entry }
 
 const draftKey = (id: string) => 'aipinpin:' + id + ':draft'

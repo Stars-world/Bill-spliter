@@ -23,21 +23,22 @@ type ItemFormProps = {
   members: string[]; busy: boolean; entry?: Entry; changeEntry?: (entry?: Entry) => void; receipts?: string[]
 }
 
-function initialValues(item?: Item, receipt?: string) {
+function initialValues(item?: Item) {
   return {
     name: item?.name ?? '', pricing: initialPrice(item?.price, item?.quantity, item?.discount),
-    note: item?.note ?? '', selected: [] as string[], receipt: item ? receiptName(item) : receipt,
+    note: item?.note ?? '', selected: [] as string[],
   }
 }
 
 export function ItemForm({ item, close, submit, remove, members, busy, entry, changeEntry, receipts = [] }: ItemFormProps) {
   const inline = !item
-  const [fields, setFields] = useState<Entry>(() => entry ?? initialValues(item, receipts.at(-1)))
-  const receipt = fields.receipt && receipts.includes(fields.receipt) ? fields.receipt : receipts.at(-1) || '账目 1'
+  const [fields, setFields] = useState<Entry>(() => entry ?? initialValues(item))
+  const [receiptIndex, setReceiptIndex] = useState(() => receipts.indexOf(item ? receiptName(item) : entry?.receipt ?? ''))
+  const receipt = entry?.receipt && receipts.includes(entry.receipt) ? entry.receipt : receipts[receiptIndex] ?? receipts.at(-1) ?? '账目 1'
   const { name, pricing, note, selected } = fields
   const { price, quantity } = pricing
   function change(patch: Partial<Entry>) {
-    const next = { ...fields, ...patch }
+    const next = { ...fields, receipt, ...patch }
     setFields(next)
     const { pricing } = next
     const filled = next.name || pricing.price || pricing.paidText || next.note || pricing.discountText || next.selected.length || pricing.quantity !== '1'
@@ -56,10 +57,10 @@ export function ItemForm({ item, close, submit, remove, members, busy, entry, ch
     const units = decimalInput(quantity)
     const next = item ? { name: name.trim(), price: decimalInput(price), quantity: units, receipt, discount: preview.discount,
       note: note.trim(), adjustment: item.adjustment && units === '1' && !preview.discount,
-      parts: repricedParts(item.parts, units, preview.amount) } : newEntry(fields, { members, receipts })
+      parts: repricedParts(item.parts, units, preview.amount) } : newEntry({ ...fields, receipt }, { members, receipts })
     if (await submit(next, more)) {
       if (more) {
-        setFields(initialValues(undefined, receipt)); setExtras(false)
+        setFields(initialValues()); setReceiptIndex(receipts.indexOf(receipt)); setExtras(false)
         requestAnimationFrame(() => nameRef.current?.focus())
       }
     }
@@ -74,7 +75,10 @@ export function ItemForm({ item, close, submit, remove, members, busy, entry, ch
     }} />
   const prices = <PriceFields draft={pricing} preview={preview} grouped={!!item && item.parts.length > 1}
     errors={!inline && !price ? { price: '请填写单价' } : undefined} change={next => change({ pricing: next })} />
-  const receiptSelect = receipts.length > 1 && <label className="receipt-select">所属账目<select aria-label="所属账目" value={receipt} onChange={event => change({ receipt: event.target.value })}>
+  const receiptSelect = receipts.length > 1 && <label className="receipt-select">所属账目<select aria-label="所属账目" value={receipt} onChange={event => {
+    setReceiptIndex(event.target.selectedIndex)
+    change({ receipt: event.target.value })
+  }}>
     {receipts.map(name => <option key={name}>{name}</option>)}
   </select></label>
   if (inline) return <form className="inline-item" onSubmit={event => { event.preventDefault(); save() }}
