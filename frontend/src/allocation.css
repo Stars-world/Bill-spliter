@@ -11,7 +11,7 @@ dialog.wide:has(.allocation-form) { width: min(554px, calc(100vw - 28px)) }
 .reset svg { width: 16px }
 .allocation-board { border: 1px solid var(--line); border-radius: var(--control-radius); overflow: clip }
 .allocation-row {
-  display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) 116px;
+  display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) minmax(116px, max-content);
   gap: 12px; padding: 11px 15px; font-size: var(--body); min-height: 60px;
 }
 .allocation-board.ratio .allocation-row { grid-template-columns: minmax(0, 1fr) 168px minmax(105px, 1fr) }
@@ -28,57 +28,100 @@ dialog.wide:has(.allocation-form) { width: min(554px, calc(100vw - 28px)) }
 .allocation-row .person-name { min-height: 36px; font-weight: 550; white-space: nowrap; gap: 9px; cursor: default; text-align: left }
 .allocation-row .person-name .short-name { font-size: 13px }
 .allocation-row .person-name[aria-disabled=false] { cursor: pointer }
+.allocation-row[data-person] { transition: background-color .14s, box-shadow .14s }
 .allocation-board .allocation-row.drop-target { box-shadow: inset 0 0 0 2px var(--edge); background: var(--wash) }
 .allocation-board .bubble-edit:not([type=checkbox]) {
+  justify-self: center; max-width: 100%; min-width: 0;
   height: 36px; text-align: center; padding: 4px 8px; border-radius: 22px; border-color: var(--tone);
   color: var(--tone); font-weight: 650; box-shadow: 0 0 0 2px var(--edge);
 }
 .value-bubble {
+  display: flex; min-width: 0; max-width: 100%; border-radius: 22px; cursor: grab; touch-action: none;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.bubble-face {
   display: flex; align-items: center; justify-content: center; gap: 3px; white-space: nowrap;
   border: 1px solid var(--edge); color: var(--tone); background: var(--wash); min-height: 36px;
-  border-radius: 22px; font-size: 14px; font-weight: 650; cursor: grab; user-select: none; touch-action: none;
-  min-width: 0; max-width: 100%; padding: 0 10px 0 6px; overflow: hidden;
+  border-radius: 22px; font-size: 14px; font-weight: 650; min-width: 0; padding: 0 6px 0 10px;
+  transition: transform .26s cubic-bezier(.2, 1.55, .4, 1), box-shadow .16s, opacity .12s, border-color .15s;
 }
-.amount-bubble { justify-self: center }
+.value-bubble .bubble-face { width: 100% }
+.bubble-face > span { overflow: hidden; text-overflow: ellipsis }
+.bubble-face svg { width: 14px; opacity: .65 }
+.amount-bubble { justify-self: center; max-width: 154px }
 .allocation-row :is(.amount-bubble, .bubble-edit)[aria-invalid=true] {
   --tone: var(--danger); --edge: var(--danger); --wash: var(--surface);
 }
-.value-bubble svg { width: 14px; opacity: .65 }
-.value-bubble:not(:disabled):hover, .value-bubble[aria-pressed=true], .value-bubble.merging { border-color: var(--tone); box-shadow: 0 0 0 2px var(--edge) }
+.value-bubble:is(:not(:disabled):hover, [aria-pressed=true], .merging) .bubble-face { border-color: var(--tone); box-shadow: 0 0 0 2px var(--edge) }
+.value-bubble[data-lifted] .bubble-face { opacity: .24; transform: scale(.92) }
+.value-bubble[data-snap] .bubble-face {
+  pointer-events: none; transform: translate(clamp(-6px, var(--pull-x), 6px), clamp(-4px, var(--pull-y), 4px)) scale(1.05);
+}
+.value-bubble[data-fused] .bubble-face {
+  transform: translate(var(--pull-x), var(--pull-y)) scale(.76); opacity: 0;
+  transition: transform .16s ease-in-out, opacity .1s .04s;
+}
 .value-bubble:not(:disabled):active { cursor: grabbing }
 .manual .amount-bubble { cursor: text }
 .manual .amount-bubble svg { cursor: grab }
 .stepper.flex { justify-content: center; gap: 4px }
-.stepper .ratio-bubble { padding-inline: 5px 8px }
+.ratio-bubble .bubble-face, .bubble-flight[data-kind=ratio] .bubble-face { padding-inline: 8px 5px }
 .stepper .icon { width: 32px; height: 34px; border-radius: 50%; color: var(--secondary) }
 .stepper .icon:not(:disabled):hover { background: var(--wash); color: var(--tone) }
 .stepper .icon svg { width: 15px }
 .balance-line { font-size: 14px; color: var(--secondary); position: sticky; bottom: -18px; background: var(--surface); padding-top: 6px; flex-wrap: wrap }
-.balance-bubble { --tone: var(--accent-text); --edge: #facba2; --wash: var(--accent-bg) }
-.drag-ghost {
-  --offset-x: 50%; --offset-y: 14px;
-  position: fixed; z-index: 12; top: 0; left: 0; pointer-events: none;
-  transform: translate(clamp(8px, var(--drag-x) - var(--offset-x), 100vw - 100% - 8px),
-    clamp(8px, var(--drag-y) - 100% - var(--offset-y), 100dvh - 100% - 8px));
-  padding: 7px 12px; border-radius: 20px; white-space: nowrap;
-  color: white; background: var(--ink); font-size: 13px; font-weight: 600; box-shadow: var(--floating);
+.balance-bubble, .bubble-flight[data-kind=balance] { --tone: var(--accent-text); --edge: #facba2; --wash: var(--accent-bg) }
+.bubble-flight { position: fixed; inset: 0; z-index: 12; pointer-events: none; user-select: none }
+.drag-copy {
+  position: absolute; width: max-content; min-width: var(--width); max-width: 164px; border-color: var(--tone); font-variant-numeric: tabular-nums;
+  left: 0; translate: clamp(8px, var(--drag-x) + var(--offset-x) - 50%, 100vw - 100% - 8px) 0;
+  top: clamp(8px, var(--drag-y) + var(--offset-y) - 18px, 100% - 44px);
+  box-shadow: 0 8px 20px #19274130, 0 2px 4px #1927411a;
+  transform: translate(var(--pull-x), var(--pull-y)) scale(calc(1.04 - var(--squish)), calc(1.04 + var(--squish)));
+  transition: transform .12s ease-out, background-color .14s, color .14s, box-shadow .15s;
 }
-.drag-ghost[data-touch] { --offset-x: calc(100% + 18px); --offset-y: 32px }
+.bubble-flight[data-touch] .drag-copy {
+  translate: clamp(8px, var(--drag-x) + var(--offset-x) + var(--width) / 2 - 100%, 100vw - 100% - 8px) 0;
+  transform-origin: right center;
+}
+.bubble-flight[data-fused] .drag-copy {
+  transform: translate(var(--pull-x), var(--pull-y)) scale(1.1);
+  background: var(--tone); color: white; box-shadow: 0 0 0 4px var(--edge), 0 5px 12px #19274124;
+  transition: transform .19s cubic-bezier(.25, .92, .32, 1.3), background-color .14s, color .14s, box-shadow .15s;
+}
+.drag-ghost {
+  --label-offset: 50%; position: absolute; top: 0; left: 0;
+  transform: translate(clamp(8px, var(--drag-x) - var(--label-offset), 100vw - 100% - 8px),
+    clamp(8px, var(--drag-y) + var(--offset-y) - 100% - 32px, 100dvh - 100% - 8px));
+  padding: 4px 9px; border-radius: 20px; white-space: nowrap;
+  color: white; background: var(--ink); font-size: 12px; font-weight: 600; box-shadow: var(--floating);
+}
+.bubble-flight[data-touch] .drag-ghost { --label-offset: calc(100% + 18px) }
+@media (prefers-reduced-motion: no-preference) {
+  .bubble-flight[data-fused] .drag-copy > span { animation: bubble-join .26s ease-out }
+  @keyframes bubble-join {
+    0% { opacity: .4; transform: scale(.8) }
+    62% { opacity: 1; transform: scale(1.08) }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .value-bubble:is([data-snap], [data-lifted]) .bubble-face, .bubble-flight[data-kind] .drag-copy { transform: none }
+}
 @media (max-width: 650px) {
   .allocation-hint { padding-inline: 15px }
 }
 @media (max-width: 530px) {
   .allocation-form .dialog-body { gap: 12px; padding-block: 14px }
-  .allocation-row { grid-template-columns: minmax(0, 1fr) 105px; padding: 9px 10px; gap: 6px }
+  .allocation-row { grid-template-columns: minmax(0, 1fr) minmax(105px, max-content); padding: 9px 10px; gap: 6px }
   .allocation-board.ratio .allocation-row { grid-template-columns: minmax(0, 1fr) 134px minmax(76px, 1fr) }
   .allocation-row.table-label { top: -14px; padding-block: 7px; font-size: 12px }
   .allocation-row .person-name { font-size: 13px; gap: 6px; min-width: 0; flex-wrap: wrap }
   .allocation-row .avatar { width: 26px; height: 26px; font-size: 12px }
-  .allocation-row .value-bubble, .allocation-row .share-amount { font-size: 13px }
+  .bubble-face, .allocation-row .share-amount, .allocation-board .bubble-edit:not([type=checkbox]) { font-size: 13px }
   .stepper.flex { gap: 1px }
   .stepper .icon { width: 28px }
-  .stepper .ratio-bubble { font-size: 12px; gap: 1px; padding-inline: 3px 6px }
-  .ratio-bubble svg { width: 12px }
+  .ratio-bubble .bubble-face, .bubble-flight[data-kind=ratio] .bubble-face { font-size: 12px; gap: 1px; padding-inline: 6px 3px }
+  .ratio-bubble svg, .bubble-flight[data-kind=ratio] svg { width: 12px }
   .balance-line { bottom: -14px }
 }
 @media (max-width: 375px) {

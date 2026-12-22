@@ -1,10 +1,21 @@
-import { useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { Plus, Settings, X } from 'lucide-react'
 import type { Project, SaveRoster } from './model'
 import { SelectableChips } from './SelectableChips'
 
 export function selectNumericInput({ target }: FocusEvent<HTMLElement>) {
   if (target instanceof HTMLInputElement && target.hasAttribute('inputmode')) target.select()
+}
+
+export function NoteField({ value, change, multiline = false }: {
+  value: string; change: (note: string) => void; multiline?: boolean
+}) {
+  const [expanded, setExpanded] = useState(false)
+  if (!expanded) return <button type="button" className="link add-note" title={value || undefined}
+    onClick={() => setExpanded(true)}>添加备注</button>
+  const props = { autoFocus: true, 'aria-label': '备注', maxLength: 200, placeholder: '备注（可选）', value }
+  return multiline ? <textarea {...props} rows={2} onChange={event => change(event.target.value)} />
+    : <input {...props} onChange={event => change(event.target.value)} />
 }
 
 let openDialogs = 0
@@ -23,7 +34,7 @@ export function Modal({ title, children, close, wide = false, frameless = false,
     }
     openDialogs++
     dialog.showModal()
-    dialog.querySelector<HTMLInputElement>('input[data-initial]')?.focus()
+    if (!dialog.closest('[data-guided]')) dialog.querySelector<HTMLInputElement>('input[data-initial]')?.focus()
     return () => {
       dialog.close()
       openDialogs--
@@ -41,20 +52,24 @@ export function Modal({ title, children, close, wide = false, frameless = false,
   </dialog>
 }
 
+export const PreviewOnly = createContext(false)
+
 export function Actions({ close, ok = '确定', disabled, busy, danger, children }: {
   close: () => void; ok?: string; disabled?: boolean; busy?: boolean; danger?: boolean; children?: ReactNode
 }) {
+  const previewOnly = useContext(PreviewOnly)
   return <footer className="actions" aria-busy={busy}>{children}<span className="spacer" />
     <button className="btn" type="button" onClick={close}>取消</button>
-    <button className={'btn ' + (danger ? 'danger' : 'primary')} type="submit" disabled={disabled || busy} aria-busy={busy && !disabled}>{ok}</button>
+    <button className={'btn ' + (danger ? 'danger' : 'primary')} type="submit" disabled={previewOnly || disabled || busy}
+      title={previewOnly ? '教程预览，不保存修改' : undefined} aria-busy={busy && !disabled}>{ok}</button>
   </footer>
 }
 
 export function Confirm({ title, children, ok, close, confirm, danger = true }: {
-  title: string; children: ReactNode; ok: string; close: () => void; confirm: () => void; danger?: boolean
+  title: string; children?: ReactNode; ok: string; close: () => void; confirm: () => void; danger?: boolean
 }) {
-  return <Modal title={title} close={close}><form onSubmit={event => { event.preventDefault(); confirm() }}>
-    <div className="dialog-body confirm">{children}</div>
+  return <Modal title={title} close={close} hideHeader={children == null}><form onSubmit={event => { event.preventDefault(); confirm() }}>
+    {children == null ? <h2 className="confirm-question">{title}</h2> : <div className="dialog-body confirm">{children}</div>}
     <Actions close={close} ok={ok} danger={danger} />
   </form></Modal>
 }

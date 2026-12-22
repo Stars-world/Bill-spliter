@@ -63,22 +63,34 @@ dialog:has(> .export-canvas) {
 }
 dialog[open]:has(> .export-canvas) { display: flex; flex-direction: column }
 dialog:has(> .export-canvas)::backdrop { background: #101725ab; backdrop-filter: blur(4px) }
+.export-close {
+  position: fixed; z-index: 1; top: calc(8px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
+  display: grid; place-items: center; width: 44px; height: 44px; color: white;
+}
+.export-close svg { width: 24px; height: 24px; filter: drop-shadow(0 1px 2px #101725b3) }
 .export-canvas {
   --hint-height: 0px;
   --fit-width: calc((100dvh - 2 * var(--edge) - var(--hint-height)) * var(--image-ratio, 1));
   --paper-width: min(780px, 100vw - 2 * var(--edge), max(min(66vw, 260px), var(--fit-width)));
   flex: none; width: calc(var(--paper-width) * var(--zoom, 1)); margin: auto;
-  pointer-events: none; outline-offset: 4px;
+  pointer-events: none; outline-offset: 4px; -webkit-user-select: none; user-select: none;
 }
 .export-canvas:has(.export-hint) { --hint-height: 38px }
 .export-paper, .export-tools, .export-canvas .warning { pointer-events: auto }
 .export-canvas [role=status] { justify-content: center; color: white }
+.export-canvas .practice-note { padding-right: max(0px, 60px + env(safe-area-inset-right) - (100vw - var(--paper-width)) / 2) }
 .export-canvas .export-hint {
   display: flex; align-items: center; gap: 7px;
   height: var(--hint-height); padding-bottom: 10px; font-size: 14px; pointer-events: none;
 }
 .export-paper { min-width: 0; box-shadow: 0 12px 48px #080f1c38 }
-.export-paper img { display: block; width: 100%; height: auto; -webkit-touch-callout: default }
+.export-paper img {
+  display: block; width: 100%; height: auto;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: default;
+}
+.export-paper[data-native-image-menu] img {
+  -webkit-user-modify: read-write-plaintext-only; caret-color: transparent; cursor: default;
+}
 .export-canvas[data-strips] img { pointer-events: none; -webkit-touch-callout: none }
 .export-canvas[data-zoomed] .export-hint { display: none }
 .export-anchor {

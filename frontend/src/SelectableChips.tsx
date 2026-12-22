@@ -7,7 +7,7 @@ type Sweep = {
 }
 
 const enabled = '.selectable-chips > button.chip[aria-pressed]:enabled'
-const holdTime = 500
+const holdTime = 250
 const dragThreshold = 10
 
 function visit(sweep: Sweep, button: HTMLElement | null) {
@@ -20,7 +20,9 @@ function visit(sweep: Sweep, button: HTMLElement | null) {
   }
 }
 
-export function SelectableChips({ children, fixed = false }: { children: ReactNode; fixed?: boolean }) {
+export function SelectableChips({ children, fixed = false, practiceSweep }: {
+  children: ReactNode; fixed?: boolean; practiceSweep?: (success: boolean) => void
+}) {
   const active = useRef<Sweep | undefined>(undefined)
   if (fixed) return <div className="chips">{children}</div>
   function start(event: PointerEvent<HTMLDivElement>) {
@@ -28,7 +30,7 @@ export function SelectableChips({ children, fixed = false }: { children: ReactNo
     const button = (event.target as Element).closest<HTMLElement>(enabled)
     if (!button) return
     button.setPointerCapture(event.pointerId)
-    const area = button.closest('.assignment') && button.closest('.item-list')
+    const area = !practiceSweep && button.closest('.assignment') && button.closest('.item-list')
     active.current = { pointer: event.pointerId, left: event.clientX, top: event.clientY,
       first: button, started: event.timeStamp, dragging: false,
       select: button.getAttribute('aria-pressed') !== 'true', seen: new Set(), scope: area || event.currentTarget }
@@ -43,6 +45,7 @@ export function SelectableChips({ children, fixed = false }: { children: ReactNo
       if (distance < dragThreshold) return
       if (event.timeStamp - sweep.started < holdTime || Math.abs(dx) < Math.abs(dy) * 1.4) {
         active.current = undefined
+        practiceSweep?.(false)
         return
       }
       sweep.dragging = true
@@ -58,13 +61,16 @@ export function SelectableChips({ children, fixed = false }: { children: ReactNo
     sweep.top = event.clientY
   }
   function cancel(event: PointerEvent<HTMLDivElement>) {
-    if (event.pointerId === active.current?.pointer) active.current = undefined
+    if (event.pointerId !== active.current?.pointer) return
+    active.current = undefined
+    practiceSweep?.(false)
   }
   function finish(event: PointerEvent<HTMLDivElement>) {
     move(event)
     const sweep = active.current
     if (!sweep || event.pointerId !== sweep.pointer) return
     if (!sweep.dragging && event.timeStamp - sweep.started < holdTime) visit(sweep, sweep.first)
+    else if (practiceSweep) practiceSweep(sweep.seen.size >= 2)
     active.current = undefined
   }
   return <div className="chips selectable-chips" onPointerDown={start} onPointerMove={move}

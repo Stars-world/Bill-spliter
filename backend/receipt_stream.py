@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from . import PROMPTS
+from .excel_import import COUPON_PREFIX
 from .prepare_images import PreparedImage, prepare_image
 
 PROMPT = (PROMPTS / 'image-structure.txt').read_bytes().decode('utf-8')
@@ -82,13 +83,28 @@ def decode_item(row):
     return item
 
 
+def decode_coupon(row):
+    if not isinstance(row, list) or len(row) not in (3, 4) or not isinstance(row[2], bool):
+        raise ValueError('优惠券需要三列或四列，第三列必须是布尔值')
+    name, price, certain, *note = row
+    if name == price == '':
+        raise ValueError('优惠券不能是空行')
+    item = decode_item([name, price, '1', '', '', certain, *note])
+    title = item.get('name', '优惠券').strip()
+    item['name'] = title if COUPON_PREFIX.match(title) else '优惠券：' + title
+    return item
+
+
 class Draft:
     def __init__(self):
         self.decoder = json.JSONDecoder(object_pairs_hook=unique_object)
         self.parts = []
         self.size = 0
         self.pending = ''
-        self.items = []
+        self.section = '账目'
+        self.sections = {}
+        self.count = 0
+        self.certain = 0
         self.state = 'root'
         self.start_ms = None
 
@@ -113,8 +129,9 @@ class Draft:
                     if len(self.pending) > 128:
                         raise ValueError('顶层键名过长') from None
                     break
-                if key != '账目':
-                    raise ValueError('需要唯一的“账目”数组')
+                if key != self.section:
+                    raise ValueError('需要先输出“账目”数组，末尾可选“优惠券”数组')
+                self.sections[key] = []
                 self.state = 'colon'
             elif self.state == 'colon' and first == ':':
                 self.state = 'array'
@@ -129,18 +146,23 @@ class Draft:
                     if len(self.pending) > 16384:
                         raise ValueError('未闭合条目过长') from None
                     break
-                if consumed > 16384 or len(self.items) >= MAX_ITEMS:
+                if consumed > 16384 or self.count >= MAX_ITEMS:
                     raise ValueError('条目过长或数量超限')
-                item = decode_item(row)
-                self.items.append(row)
+                item = decode_coupon(row) if self.section == '优惠券' else decode_item(row)
+                self.sections[self.section].append(row)
+                self.count += 1
+                self.certain += item['certain']
                 self.state = 'after_item'
-                yield {'type': 'item', 'seq': len(self.items), 'item': item,
+                yield {'type': 'item', 'seq': self.count, 'item': item,
                        'start_ms': self.start_ms, 'at_ms': at_ms}
                 self.start_ms = None
             elif self.state in ('first', 'after_item') and first == ']':
                 self.state = 'after_array'
             elif self.state == 'after_item' and first == ',':
                 self.state = 'next'
+            elif self.state == 'after_array' and first == ',' and self.section == '账目':
+                self.section = '优惠券'
+                self.state = 'key'
             elif self.state == 'after_array' and first == '}':
                 self.state = 'end'
             else:
@@ -151,10 +173,9 @@ class Draft:
         text = ''.join(self.parts)
         if self.state != 'end' or not text.startswith('{') or not text.endswith('}'):
             raise ValueError('模型正文不完整')
-        if self.decoder.decode(text) != {'账目': self.items}:
+        if self.decoder.decode(text) != self.sections:
             raise ValueError('完整结果与逐条结果不一致')
-        certain = sum(row[5] for row in self.items)
-        return {'certain': certain, 'uncertain': len(self.items) - certain}
+        return {'certain': self.certain, 'uncertain': self.count - self.certain}
 
 
 async def sse_data(lines):

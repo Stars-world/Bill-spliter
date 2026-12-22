@@ -199,9 +199,7 @@ export async function exportPng(report: ExportReport, onPreviewStrip?: (strip: B
           if (line.adjustment) text('矫正', 76, middle, 26, accent, 700)
           names.forEach((name, offset) => text(name, line.adjustment ? 160 : 76, middle + offset * 42, 30, ink, 600))
           text(money(line.amount), 592, middle, 29, line.coupon ? discount : muted, 400, 'right', 202)
-          const fixed = line.fraction === '指定金额'
-          fractions.forEach((value, offset) => text(value, 696, middle + offset * 42, 27,
-            ink, fixed ? 600 : 400, 'center', 168))
+          fractions.forEach((value, offset) => text(value, 696, middle + offset * 42, 27, ink, 400, 'center', 168))
           text(money(line.allocated), 1004, middle, 32, line.coupon ? discount : ink, 700, 'right', 204)
           notes.forEach((note, offset) => text(note, 76, middle + detailHeight + offset * 38, 26, muted))
         } else {

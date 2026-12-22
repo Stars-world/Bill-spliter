@@ -1,0 +1,141 @@
+@font-face {
+  font-family: 'Picnic';
+  src: url('./picnic.woff2') format('woff2');
+  font-display: swap;
+}
+.tutorial:has(.import-footer) { display: flex; flex-direction: column; min-height: 100dvh }
+html:has(.tutorial[data-guided]) { overflow-y: hidden }
+html:has(.tutorial[data-guided]):not(:has(dialog[open])), html:has(dialog > .tour-layer) { touch-action: none }
+.tutorial[data-guided] .top a { position: relative; z-index: 31 }
+.tutorial[data-guided=import] .import-page::after { flex-basis: 30px }
+.tutorial .practice-label { font-size: 13px; white-space: nowrap; color: var(--accent-text); gap: 5px }
+.tutorial .export-canvas:has(.practice-note) { --hint-height: 60px }
+.tutorial .export-canvas:has(.practice-note):has(.export-hint) { --hint-height: 98px }
+.practice-note + .export-hint { height: 38px }
+.practice-note { height: 60px; padding-bottom: 6px; font-size: 14px; line-height: 1.4 }
+.practice-note svg { color: #ffb677 }
+.practice-note span { text-wrap: balance }
+.export-canvas[data-zoomed] .practice-note { display: none }
+.tutorial[data-guided] [inert] { cursor: default }
+.tutorial[data-guided] dialog:has(.tour-layer)::backdrop { background: #19274120; backdrop-filter: blur(1px) }
+.tutorial[data-guided] dialog:has(.tour-layer) .dialog-inner { animation: none }
+.tutorial[data-guided] dialog:has(.tour-layer) .dialog-body { overflow-y: hidden }
+body:has(.tutorial[data-guided]) .peek { z-index: 34 }
+.tutorial[data-guided]:has(dialog[open]) > .tour-layer { visibility: hidden }
+.tutorial[data-guided] .bubble-flight { z-index: 33 }
+.tutorial:is([data-guided=swap], [data-guided=merge]) .amount-bubble { cursor: grab }
+.tutorial[data-guided=sweep] .selectable-chips .chip { touch-action: none }
+.tour-layer { position: fixed; inset: 0; pointer-events: none; z-index: 30; user-select: none; color: #77340f; overflow: clip }
+.tour-shade { display: block; width: 100%; height: 100%; fill: rgb(29 36 56 / 35%) }
+.tour-layer:not([data-gesture]) .tour-space { pointer-events: fill; cursor: pointer }
+.tour-ring { fill: none; stroke: #f47e16; stroke-width: 2.5; stroke-dasharray: 6 6; stroke-linecap: round; filter: drop-shadow(0 1px 1px #fffa) }
+.tour-tip {
+  position: absolute; width: min(334px, 100% - 20px); padding: 10px 16px 12px; border-radius: 18px; pointer-events: auto;
+  background: #fffaf1; border: 2px dashed #f58b34; box-shadow: 0 6px 24px #602a0017, 0 1px 3px #5023000d;
+}
+.tour-tip::after {
+  content: ''; position: absolute; left: var(--pin); width: 13px; height: 13px; background: #fffaf1;
+  border-top: 2px solid #f58b34; border-left: 2px solid #f58b34; border-radius: 3px 0 0;
+}
+.tour-tip[data-side=detached]::after { display: none }
+.tour-tip[data-side=below]::after { top: -1px; transform: translate(-50%, -50%) rotate(45deg) }
+.tour-tip[data-side=above]::after { bottom: -1px; transform: translate(-50%, 50%) rotate(225deg) }
+.tour-caption { font: 400 18px/1.35 'Picnic', sans-serif; color: #bf520e }
+.tour-caption strong { font-weight: 400; letter-spacing: .05em }
+.tour-caption > span { background: #ffedd5; font-size: 14px; border-radius: 10px; padding: 1px 8px }
+.tour-previous, .tour-exit {
+  margin: -7px -8px; padding: 7px 8px;
+  font-size: 16px; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap;
+}
+.tour-caption .push { gap: 14px }
+.tour-exit { color: #88634b; font-size: 14px; text-decoration: none }
+.tour-next { display: block; width: fit-content; margin: 0 -6px -8px auto; padding: 5px 6px 8px; font-size: 13px; color: #a44c11 }
+.tour-tip button:hover { color: #8d3807 }
+.tour-tip p {
+  margin-top: 5px; font: 400 19px/1.46 'Picnic', 'Yuanti SC', sans-serif; color: #32271f;
+  letter-spacing: .032em; text-wrap: pretty;
+}
+.tour-layer[data-step=add] .tour-tip p { text-wrap: balance }
+.tour-tip .gesture-label { white-space: nowrap; color: #bf520e; margin-right: .25em }
+.tour-tip p .red { white-space: nowrap }
+.tutorial[data-turning], .tutorial[data-turning] dialog[open] { pointer-events: none }
+.tutorial[data-turning=press] .tour-tip { animation: tour-fold .23s ease-in both }
+@keyframes tour-fold {
+  65% { opacity: .9; transform: scale(.33) }
+  to { opacity: 0; transform: scale(.08) }
+}
+.tour-press {
+  position: absolute; opacity: 0; border-radius: 10px; border: 2px solid #ff8a24; box-shadow: 0 0 0 6px #ff98364d;
+}
+.tutorial[data-turning=press] .tour-press { animation: tour-tap .26s .64s ease-out both }
+@keyframes tour-tap {
+  from { opacity: 0; transform: scale(1.08) }
+  40% { opacity: 1; transform: scale(.95) }
+  to { opacity: 0; transform: scale(1.14) }
+}
+html[data-tour-transition]::view-transition-old(root) { animation: none }
+html[data-tour-transition]::view-transition-new(root) {
+  mix-blend-mode: normal; animation: tour-open .4s cubic-bezier(.22,.75,.22,1) both;
+}
+@keyframes tour-open {
+  from { clip-path: var(--tour-origin) }
+  to { clip-path: inset(0 round 0px) }
+}
+.tour-hand {
+  position: absolute; margin: -3px 0 0 -12px; transform-origin: 12px 3px;
+  color: #e56708; filter: drop-shadow(0 1px 2px #a34a2255);
+}
+.tour-hand svg { display: block; width: 36px; height: 36px; fill: #fff9ee; stroke-width: 1.8 }
+.tour-pointer { opacity: 0 }
+.tour-drag { left: var(--from-x); top: var(--from-y) }
+.tutorial[data-guided]:has(.bubble-flight, .chip:active) .tour-drag { display: none }
+@media (prefers-reduced-motion: no-preference) {
+  .tour-drag { animation: practice-drag 2.2s ease-in-out infinite }
+  @keyframes practice-drag {
+    0%, 15% { left: var(--from-x); top: var(--from-y); opacity: 1 }
+    65%, 80% { left: var(--to-x); top: var(--to-y); opacity: 1 }
+    94%, 100% { left: var(--to-x); top: var(--to-y); opacity: 0 }
+  }
+  .tutorial[data-guided=sweep] { --sweep-cycle: 2.6s ease-in-out infinite }
+  [data-step=sweep] .tour-drag { animation: practice-sweep var(--sweep-cycle) }
+  @keyframes practice-sweep {
+    0%, 30% { left: var(--from-x) }
+    68%, 100% { left: var(--to-x) }
+    0% { opacity: 0; transform: scale(1.15) }
+    8% { opacity: 1; transform: scale(1.15) }
+    15%, 72% { transform: scale(.7) }
+    81% { opacity: 1; transform: scale(1.15) }
+    94%, 100% { opacity: 0; transform: scale(1) }
+  }
+  .tutorial[data-guided=sweep]:has(.tour-layer):not(:has(.chip:active)) #item-0-1 .chip:first-child[aria-pressed=false] {
+    animation: practice-hold var(--sweep-cycle);
+  }
+  @keyframes practice-hold {
+    0%, 8%, 94%, 100% { transform: scale(1); box-shadow: none }
+    15% { transform: scale(.9); box-shadow: 0 0 0 1px #f47e16 }
+    26% { transform: scale(.9); box-shadow: 0 0 0 6px #f47e1640 }
+    30% { transform: scale(1.05); box-shadow: 0 0 0 2px #f47e1666 }
+    36%, 81% { transform: scale(1); box-shadow: none }
+    26%, 81% { background-color: var(--wash); color: var(--tone); border-color: var(--edge) }
+  }
+  .tutorial[data-guided=sweep] .selectable-chips .chip:enabled:active { animation: practice-press .25s ease-out forwards }
+  @keyframes practice-press {
+    40% { transform: scale(.9); box-shadow: 0 0 0 1px #f47e16 }
+    to { transform: scale(1); box-shadow: 0 0 0 4px #f47e164d }
+  }
+}
+@media (max-width: 380px) {
+  .practice-label svg { display: none }
+  .tutorial .top .wrap { gap: 6px }
+  .tutorial .brand img { height: 26px }
+  .tour-tip p { font-size: 18px }
+}
+@media (max-height: 520px) {
+  .tour-tip { width: min(430px, 100% - 20px); padding-block: 4px 8px }
+  .tour-tip p { font-size: 16px }
+  .tutorial[data-guided=import] .receipt-review { min-height: 0 }
+  .tutorial[data-guided=import] .review-description { display: flex; gap: 10px }
+  .tutorial[data-guided=import] .review-group h3, .tutorial[data-guided=import] .review-row { padding-block: 4px }
+  .tutorial[data-guided=import] .import-footer { padding-block: 5px }
+  .tutorial:is([data-guided=swap], [data-guided=merge]) .allocation-form :is(.balance-line, .actions, .allocation-hint) { display: none }
+}

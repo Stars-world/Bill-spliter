@@ -1,0 +1,11 @@
+.tour-import .receipt-thumb {
+  width: clamp(110px, 30vw, 172px); height: auto; aspect-ratio: 576 / 624; background: #e0ebe6;
+}
+.tour-import .receipt-thumb img { object-fit: contain; padding: 6%; filter: drop-shadow(0 2px 3px #26473830) }
+.tour-import .receipt-review { min-height: 236px }
+.tour-import .review-actions button:disabled { opacity: 1; cursor: default; pointer-events: none }
+.tour-import[data-tour-phase=stream] { padding-bottom: 20px }
+@media (prefers-reduced-motion: no-preference) {
+  .tour-import[data-tour-phase=stream] .review-row { animation: tour-item-in .25s ease-out }
+  @keyframes tour-item-in { from { opacity: 0; transform: translateY(5px) } }
+}

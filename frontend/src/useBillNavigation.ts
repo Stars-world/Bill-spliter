@@ -20,15 +20,16 @@ export function useBillNavigation(dirty: boolean, busy: boolean) {
   const restoring = useRef(false)
   const approved = useRef(false)
   const editorIndex = useRef<number | undefined>(history.state?.editorIndex)
+  const guarded = dirty || /^#\/?tutorial(?:\/|$)/.test(route)
 
   useLayoutEffect(() => {
     if (history.state?.billIndex == null) history.replaceState({ billIndex: index.current }, '')
-    if (dirty && !index.current) {
+    if (guarded && !index.current) {
       history.replaceState({ billIndex: 0 }, '', '#/')
       history.pushState({ billIndex: ++index.current }, '', route)
     }
     const scrollMode = history.scrollRestoration
-    if (dirty) history.scrollRestoration = 'manual'
+    if (guarded) history.scrollRestoration = 'manual'
     function change() {
       const hash = location.hash
       const next = history.state?.billIndex ?? index.current + 1
@@ -45,7 +46,7 @@ export function useBillNavigation(dirty: boolean, busy: boolean) {
         index.current = next
         return
       }
-      if (!approved.current && (dirty || busy)) {
+      if (!approved.current && (guarded || busy)) {
         if (!busy) setDestination({ hash, distance: next - index.current })
         restoring.current = true
         history.go(index.current - next)
@@ -63,12 +64,12 @@ export function useBillNavigation(dirty: boolean, busy: boolean) {
       window.removeEventListener('hashchange', change)
       history.scrollRestoration = scrollMode
     }
-  }, [dirty, busy, route])
+  }, [guarded, busy, route])
 
   function navigate(path: string) {
     if (busy) return
     const hash = '#/' + path
-    if (dirty) setDestination({ hash })
+    if (guarded) setDestination({ hash })
     else location.hash = hash
   }
   function replace(path: string) {

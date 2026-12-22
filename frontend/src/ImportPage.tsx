@@ -5,6 +5,7 @@ import { ExcelPreview } from './ItemForms'
 import { ReceiptPhoto } from './ReceiptPhoto'
 import { ReceiptReview } from './ReceiptReview'
 import { go, yuan, type Bill, type Imported } from './model'
+import { prepareImages, type SelectedImage } from './prepareImages'
 import { bySequence, isActive, isComplete, jobPath, recognizeWorkbook, type Job, type WorkbookPreview } from './recognition'
 import { useRecognition } from './useRecognition'
 import { returnFromImport } from './useBillNavigation'
@@ -79,7 +80,7 @@ function WorkbookTools() {
 }
 
 function destination(name: string, receipts: string[]): Destination {
-  const base = name.replace(/\.[^.]+$/, '').trim().slice(0, 40) || '账目'
+  const base = name.replace(/\.[^.]+$/, '').trim().slice(0, 40) || '账单'
   let title = base
   for (let count = 2; receipts.includes(title); count++) title = `${base} (${count})`
   return { title, append: false, chosen: receipts.at(-1) || '' }
@@ -92,19 +93,19 @@ function TargetPicker({ target, receipts, invalid, busy, change }: {
 }) {
   return <div className="import-target">
     {!!receipts.length && <div className="segments">
-      <button disabled={busy} aria-pressed={!target.append} aria-label="新建账目" onClick={() => change({ ...target, append: false })}>
-        <span className="wide-label">新建账目</span><span className="short-label">新建</span>
+      <button disabled={busy} aria-pressed={!target.append} aria-label="新建账单" onClick={() => change({ ...target, append: false })}>
+        <span className="wide-label">新建账单</span><span className="short-label">新建</span>
       </button>
-      <button disabled={busy} aria-pressed={target.append} aria-label="添加到已有账目" onClick={() => change({ ...target, append: true })}>
-        <span className="wide-label">添加到已有账目</span><span className="short-label">追加</span>
+      <button disabled={busy} aria-pressed={target.append} aria-label="添加到已有账单" onClick={() => change({ ...target, append: true })}>
+        <span className="wide-label">添加到已有账单</span><span className="short-label">追加</span>
       </button>
     </div>}
-    {target.append ? <label className="receipt-select"><span>选择账目</span><select aria-label="选择账目" value={target.chosen} disabled={busy}
+    {target.append ? <label className="receipt-select"><span>选择账单</span><select aria-label="选择账单" value={target.chosen} disabled={busy}
       onChange={event => change({ ...target, chosen: event.target.value })}>
       {receipts.map(name => <option key={name}>{name}</option>)}
-    </select></label> : <label className="receipt-select"><span>账目名称</span><input aria-label="账目名称" placeholder="账目名称" maxLength={48} aria-invalid={invalid} value={target.title} disabled={busy}
+    </select></label> : <label className="receipt-select"><span>账单名称</span><input aria-label="账单名称" placeholder="账单名称" maxLength={48} aria-invalid={invalid} value={target.title} disabled={busy}
       onChange={event => change({ ...target, title: event.target.value })} /></label>}
-    {invalid && <span className="red" role="alert">{target.title.trim() ? '名称已存在，请改名或选择已有账目' : '请填写账目名称'}</span>}
+    {invalid && <span className="red" role="alert">{target.title.trim() ? '名称已存在，请改名或选择已有账单' : '请填写账单名称'}</span>}
   </div>
 }
 
@@ -130,7 +131,7 @@ function Photo({ file, remove, disabled }: { file: File; remove?: () => void; di
     return () => URL.revokeObjectURL(source)
   }, [file])
   return <div className="photo-tile">
-    {url && <ReceiptPhoto thumbnail={url} label={'查看原图 ' + file.name} />}
+    {url && <ReceiptPhoto thumbnail={url} label={'预览待上传图片 ' + file.name} />}
     {remove && <button className="photo-remove" aria-label={`移除图片 ${file.name}`} title="移除图片" disabled={disabled} onClick={remove}><X /></button>}
   </div>
 }
@@ -166,7 +167,7 @@ function HistoryList({ bill, history, disabled, open }: {
 }
 
 export function ImportPage({ bill, jobId, initialFiles, busy, submit }: Props) {
-  const [images, setImages] = useState<File[]>([])
+  const [images, setImages] = useState<SelectedImage[]>([])
   const [target, setTarget] = useState<Destination>()
   const [workbook, setWorkbook] = useState<Workbook>()
   const [imageTab, setImageTab] = useState(true)
@@ -183,7 +184,7 @@ export function ImportPage({ bill, jobId, initialFiles, busy, submit }: Props) {
   const result = job?.result
   const receipts = bill.project.receipts
   const disabled = busy || reading || jobs.running || jobs.loading || jobs.saving || jobs.starting
-  const imageTarget = target ?? destination(job ? `账目 ${job.created.slice(5, 16).replace('T', ' ')}` : '账目', receipts)
+  const imageTarget = target ?? destination(job ? `账单 ${job.created.slice(5, 16).replace('T', ' ')}` : '账单', receipts)
   const duplicates = (target: Destination) => !target.append && (!target.title.trim() || receipts.includes(target.title.trim()))
   const workbookData = workbook?.data
   const added = workbookData?.members.filter(name => !bill.project.members.includes(name)) || []
@@ -210,8 +211,9 @@ export function ImportPage({ bill, jobId, initialFiles, busy, submit }: Props) {
     else returnFromImport(bill.id, !!jobId)
   }
   async function startRecognition() {
+    if (jobId || controller.current || disabled) return
     setError('')
-    const id = await jobs.start(images)
+    const id = await jobs.start(images.map(image => image.file))
     if (id && location.hash === '#/' + importPath) {
       setImages([])
       openJob(id)
@@ -228,41 +230,40 @@ export function ImportPage({ bill, jobId, initialFiles, busy, submit }: Props) {
     if (jobId || !files.length || controller.current || disabled) return
     setImageTab(asImages); setError('')
     const workbookFile = files[0]
-    if (asImages) {
-      if (files.some(file => !/\.(jpe?g|png|webp)$/i.test(file.name))) return setError('请选择 JPG、PNG 或 WebP 账单图片')
-      const selected = [...images, ...files]
-      if (selected.length > 8) return setError('一次最多核对 8 张图片')
-      if (files.some(file => file.size > 10 * 1024 * 1024)) return setError('单张图片不能超过 10 MiB')
-      if (selected.reduce((sum, file) => sum + file.size, 0) > 32 * 1024 * 1024) return setError('图片总大小不能超过 32 MiB')
-      setImages(selected); setTarget(undefined)
-      return
+    if (!asImages) {
+      setWorkbook(undefined)
+      if (files.length !== 1 || !/\.xlsx$/i.test(workbookFile.name)) return setError('请选择一个 .xlsx 账单文件')
+      if (workbookFile.size > 5 * 1024 * 1024) return setError('Excel 文件不能超过 5 MiB')
     }
-    setWorkbook(undefined)
-    if (files.length !== 1 || !/\.xlsx$/i.test(workbookFile.name)) return setError('请选择一个 .xlsx 账单文件')
-    if (workbookFile.size > 5 * 1024 * 1024) return setError('Excel 文件不能超过 5 MiB')
     const request = new AbortController()
     controller.current = request
     setReading(true)
     try {
+      if (asImages) {
+        const selected = await prepareImages(images, files, request.signal)
+        if (!request.signal.aborted) { setImages(selected); setTarget(undefined) }
+        return
+      }
       const data = await recognizeWorkbook(workbookFile, request.signal)
+      if (request.signal.aborted) return
       const pending = new Set(data.review.issues.map(issue => issue.index))
       setWorkbook({ file: workbookFile, target: destination(workbookFile.name, receipts), data, pending })
     } catch (error) {
       if (!request.signal.aborted) setError((error as Error).message)
     } finally {
       controller.current = null
-      setReading(false)
+      if (!request.signal.aborted) setReading(false)
     }
   }
   const picker = <label className={hasContent ? 'file-name' : 'drop'}>
     {reading ? <LoaderCircle className="spinner" /> : imageMode ? <ImagePlus /> : <Upload />}
-    {reading ? '正在核对账目…' : imageMode ? (hasContent ? '继续添加图片' : '选择或拖入账单图片')
+    {reading ? (imageMode ? '正在处理图片…' : '正在核对账单…') : imageMode ? (hasContent ? '继续添加图片' : '选择或拖入账单图片')
       : workbookData ? '更换文件' : '选择或拖入 Excel 账单 (.xlsx)'}
     <input key={String(imageMode)} name={imageMode ? 'images' : 'workbook'} type="file" multiple={imageMode} disabled={disabled}
       accept={imageMode ? 'image/jpeg,image/png,image/webp' : '.xlsx'}
       onChange={event => { load(Array.from(event.target.files || []), imageMode); event.target.value = '' }} />
   </label>
-  return <main className="wrap import-page" aria-busy={jobs.saving} onDrop={event => {
+  return <main className="wrap import-page" aria-busy={reading || jobs.saving} onDrop={event => {
     event.preventDefault(); setDragging(false)
     const files = Array.from(event.dataTransfer.files)
     if (files.length) load(files, !/\.xlsx$/i.test(files[0].name))
@@ -296,13 +297,16 @@ export function ImportPage({ bill, jobId, initialFiles, busy, submit }: Props) {
         {job ? <div className="job-thumbnails full">
           {Array.from({ length: job.imageCount }, (_, index) => <ReceiptPhoto key={job.id + index} legacy={job.hasModelImages === false}
             label={'预览第 ' + (index + 1) + ' 张账单图片'} thumbnail={imageBase + '/thumbnails/' + index} preview={imageBase + '/previews/' + index} />)}
-        </div> : images.map((file, index) => <Photo key={index} file={file} disabled={disabled}
+        </div> : images.map(({ file }, index) => <Photo key={index} file={file} disabled={disabled}
           remove={() => { setImages(images.filter((_, position) => position !== index)); setError('') }} />)}
         {jobs.running && job && <span className="job-progress flex push" role="status"><LoaderCircle className="spinner" />
           {jobs.reconnecting ? '正在重新连接' : statuses[job.status]}</span>}
         {!job && <button className="btn primary push" disabled={disabled} onClick={startRecognition}>
           {jobs.starting ? <><LoaderCircle className="spinner" />正在上传</> : <><ScanLine />开始识别</>}
         </button>}
+      </div>}
+      {!jobId && imageMode && images.some(image => image.serverResize) && <div role="status" className="muted">
+        部分图片未在浏览器中压缩，开始识别后将发送原图，由服务器处理。
       </div>}
       {imageMode && job?.error && <div role="alert" className="warning">{job.error}</div>}
       {(error || (imageMode && jobs.error)) && <div role="alert" className="warning flex">{error || jobs.error}
@@ -312,8 +316,8 @@ export function ImportPage({ bill, jobId, initialFiles, busy, submit }: Props) {
     {imageMode ? <>
       {job && result && (result.items.length || pending || result.skipped.length ? <ReceiptReview key={job.id} job={job}
         busy={disabled} saveError={jobs.reviewError} change={jobs.change} />
-        : job.status === 'completed' && <div className="panel job-empty">没有识别到可用的账目</div>)}
-      {!jobId && <HistoryList bill={bill.id} history={jobs.history} disabled={busy || jobs.loading || jobs.starting} open={openJob} />}
+        : job.status === 'completed' && <div className="panel job-empty">没有识别到可用的账单</div>)}
+      {!jobId && <HistoryList bill={bill.id} history={jobs.history} disabled={busy || reading || jobs.loading || jobs.starting} open={openJob} />}
     </> : workbook && workbookData && <section className="panel excel-preview">
       {workbookData.review.warning && <div role="status" className="warning">{workbookData.review.warning}</div>}
       {!!added.length && <div className="warning">将加入账单：{added.join('、')}</div>}
@@ -330,7 +334,7 @@ export function ImportPage({ bill, jobId, initialFiles, busy, submit }: Props) {
       </div>}
       <div className="import-summary" aria-live="polite">
         <strong>{entries.length} 项 · {yuan(total)}</strong>
-        {!!pending && <button className="review-jump" disabled={disabled} onClick={showPending} title="定位待核对的账目">
+        {!!pending && <button className="review-jump" disabled={disabled} onClick={showPending} title="定位待核对的条目">
           {pending} 项待确认{!imageMode && '，将忽略'}
         </button>}
       </div>

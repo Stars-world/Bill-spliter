@@ -5,7 +5,7 @@ export type Draft = {
   mode: Mode; weights: Shares; manual: Record<string, string>; order: string[]; note: string
 }
 export type Source = { kind: 'amount' | 'ratio' | 'balance'; person: string; label: string }
-export type Destination = { person: string; merge: boolean }
+export type Destination = { person: string | null; merge: boolean }
 export const invalidInput = (value: string) => !!value && !/^-?\d{1,8}(?:\.\d{1,2})?$/.test(decimalInput(value))
 
 export function initialDraft(part: Part, members: string[], allocations: Shares, coupon: boolean): Draft {
@@ -61,31 +61,44 @@ export function allocationDraft(draft: Draft, members: string[], quantity: strin
   return { missing, amounts, balance, invalidAmount, overLimit, error, edited }
 }
 
+export function mergeValue(source: Source, to: string | null, weights: Shares, values: Shares, balance: number) {
+  if (to === null) return balance + values[source.person]
+  if (source.kind === 'ratio') {
+    const combined = weights[source.person] + weights[to]
+    return combined > 99999 ? '合并后份数不能超过 99999' : combined
+  }
+  if (source.kind === 'balance') {
+    const updated = values[to] + balance
+    const total = sum(values) + balance
+    if (total < 0 && updated >= 0) return '调整后金额必须小于 0'
+    if (total >= 0 && updated <= 0) return '调整后金额必须大于 0'
+    return updated
+  }
+  return values[source.person] + values[to]
+}
+
 export function transfer(draft: Draft, source: Source, target: Destination, members: string[], values: Shares, balance: number): Draft | string {
   const from = source.person
   const to = target.person
-  if (source.kind === 'balance') {
-    const updated = values[to] + balance
-    if (updated <= 0) return '调整后金额必须大于 0'
-    return { ...draft, manual: { ...draft.manual, [to]: asInput(updated) } }
+  if (to === null) {
+    if (draft.mode !== 'manual' || source.kind !== 'amount' || !values[from]) return draft
+    return { ...draft, manual: { ...draft.manual, [from]: asInput(0) } }
+  }
+  if (source.kind === 'balance' || (target.merge && draft.mode !== 'equal')) {
+    const combined = mergeValue(source, to, draft.weights, values, balance)
+    if (typeof combined === 'string') return combined
+    if (source.kind === 'ratio') return { ...draft, weights: { ...draft.weights, [from]: 0, [to]: combined } }
+    const manual = { ...draft.manual, [to]: asInput(combined) }
+    if (source.kind === 'amount') manual[from] = asInput(0)
+    return { ...draft, manual }
   }
   if (draft.mode === 'manual') {
-    const manual = { ...draft.manual }
-    manual[to] = asInput(values[from] + (target.merge ? values[to] : 0))
-    manual[from] = asInput(target.merge ? 0 : values[to])
+    const manual = { ...draft.manual, [from]: asInput(values[to]), [to]: asInput(values[from]) }
     return { ...draft, manual }
   }
   const priority = priorityOrder(draft.order, members)
   const order = priority.map(name => name === from ? to : name === to ? from : name)
   if (draft.mode === 'equal') return { ...draft, order }
-  const weights = { ...draft.weights }
-  if (target.merge) {
-    if (weights[from] + weights[to] > 99999) return '合并后份数不能超过 99999'
-    weights[to] += weights[from]
-    weights[from] = 0
-    return { ...draft, weights }
-  }
-  weights[to] = draft.weights[from]
-  weights[from] = draft.weights[to]
+  const weights = { ...draft.weights, [from]: draft.weights[to], [to]: draft.weights[from] }
   return { ...draft, weights, order }
 }

@@ -1,4 +1,3 @@
-import subprocess
 import time
 from io import BytesIO
 from typing import NamedTuple
@@ -21,9 +20,9 @@ def fit_c(width, height):
 
 
 def white_background(image):
-    rgba = image.convert('RGBA')
+    rgba = image if image.mode == 'RGBA' else image.convert('RGBA')
     background = Image.new('RGB', rgba.size, 'white')
-    background.paste(rgba, mask=rgba.getchannel('A'))
+    background.paste(rgba, mask=rgba)
     return background
 
 
@@ -40,28 +39,20 @@ def prepare_image(mime, content):
         output = content
         output_mime = mime
         if (width, height) != original_size:
-            if mime == 'image/jpeg' and orientation == 1:
-                input_args = ['-f', 'image2pipe', '-c:v', 'mjpeg']
-                pixels = content
-            else:
-                rgb = white_background(ImageOps.exif_transpose(image))
-                input_args = ['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-video_size', f'{rgb.width}x{rgb.height}']
-                pixels = rgb.tobytes()
-            scale = f'scale={width}:{height}:flags=lanczos+accurate_rnd:in_range=full:out_range=full,setsar=1'
-            command = [
-                'ffmpeg', '-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'pipe',
-                *input_args, '-noautorotate', '-i', 'pipe:0', '-map', '0:v:0', '-map_metadata', '-1',
-                '-frames:v', '1', '-filter:v', scale, '-c:v', 'mjpeg', '-q:v', '2',
-                '-pix_fmt', 'yuvj420p', '-f', 'image2pipe', 'pipe:1',
-            ]
             try:
-                output = subprocess.run(
-                    command, input=pixels, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    timeout=30, check=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
-                ).stdout
-            except (OSError, subprocess.SubprocessError) as error:
-                raise ValueError('C 档压缩失败，请检查 FFmpeg') from error
-            output_mime = 'image/jpeg'
+                if orientation != 1:
+                    ImageOps.exif_transpose(image, in_place=True)
+                if image.has_transparency_data:
+                    rgb = white_background(image)
+                else:
+                    rgb = image if image.mode == 'RGB' else image.convert('RGB')
+                buffer = BytesIO()
+                with rgb.resize((width, height), Image.Resampling.LANCZOS) as resized:
+                    resized.info.clear()
+                    resized.save(buffer, 'JPEG', quality=92, subsampling='4:2:0')
+            except OSError as error:
+                raise ValueError('C 档压缩失败') from error
+            output_mime, output = 'image/jpeg', buffer.getvalue()
             with Image.open(BytesIO(output), formats=('JPEG',)) as compressed:
                 if compressed.size != (width, height):
                     raise ValueError('压缩结果尺寸不符')

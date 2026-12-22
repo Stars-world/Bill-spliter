@@ -2,21 +2,20 @@ import { useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { Allocation } from './Allocation'
 import { MemberButtons } from './ItemForms'
-import { couponModes, emptyPart, modeLabel, receiptName, type Item, type Shares } from './model'
+import { couponModes, emptyPart, modeLabel, type Item, type Shares } from './model'
 import { asInput, decimalInput } from './pricing'
 import { PriceInput } from './PriceFields'
-import { Actions, Modal } from './ui'
+import { Actions, Modal, NoteField } from './ui'
 
 type Props = {
-  item?: Item; receipts: string[]; members: string[]; busy: boolean; close: () => void
+  item?: Item; receipt: string; members: string[]; busy: boolean; close: () => void
   submit: (item: Item) => void; remove?: () => void
 }
 
-export function CouponForm({ item, receipts, members, busy, close, submit, remove }: Props) {
+export function CouponForm({ item, receipt, members, busy, close, submit, remove }: Props) {
   const saved = item?.parts[0]
   const [name, setName] = useState(item?.name || '')
   const [amount, setAmount] = useState(item?.price.replace(/^-/, '') || '')
-  const [receipt, setReceipt] = useState(item ? receiptName(item) : receipts.at(-1) || '账目 1')
   const [note, setNote] = useState(item?.note || '')
   const [manual, setManual] = useState(saved?.mode === 'manual')
   const [shares, setShares] = useState<Shares>(() => saved?.mode === 'manual' ? saved.shares : Object.fromEntries(members.map(person => [person, 1])))
@@ -46,25 +45,25 @@ export function CouponForm({ item, receipts, members, busy, close, submit, remov
       else submit(next)
     }}>
       <div className="dialog-body">
-        {receipts.length > 1 && <label className="receipt-select">所属账目<select aria-label="所属账目" value={receipt} onChange={event => setReceipt(event.target.value)}>
-          {receipts.map(title => <option key={title}>{title}</option>)}
-        </select></label>}
         <div className="two-columns">
           <label>优惠券名称<input maxLength={80} placeholder="优惠券" value={name} onChange={event => setName(event.target.value)} /></label>
           <PriceInput label="优惠金额（元）" data-initial inputMode="decimal" required error={error} placeholder="0.00" value={amount}
             onChange={event => setAmount(event.target.value.trim())} />
         </div>
-        <div className="segments" aria-label="优惠券分配方式">{couponModes.map(mode =>
-          <button type="button" key={mode} aria-pressed={manual === (mode === 'manual')} onClick={() => setManual(mode === 'manual')}>
-            {modeLabel[mode]}
-          </button>)}</div>
+        <div className="flex coupon-modes" role="group" aria-label="优惠券分配方式">
+          <span className="field-name">分配方式</span>
+          <div className="segments">
+            {couponModes.map(mode => <button type="button" key={mode} aria-pressed={manual === (mode === 'manual')}
+              onClick={() => setManual(mode === 'manual')}>{modeLabel[mode]}</button>)}
+          </div>
+        </div>
         {manual && (members.length ? <MemberButtons members={members} shares={shares} toggle={person => {
           const nextShares = { ...shares }
           if (Object.hasOwn(shares, person)) delete nextShares[person]
           else nextShares[person] = 1
           setShares(nextShares)
         }} /> : <div className="warning">请先在账单中添加成员。</div>)}
-        <label>备注<input maxLength={200} placeholder="选填" value={note} onChange={event => setNote(event.target.value)} /></label>
+        <NoteField value={note} change={setNote} />
       </div>
       <Actions close={close} ok={manual ? '分配金额' : item ? '保存' : '添加'} disabled={disabled} busy={busy}>
         {remove && <button className="plain red remove-item" type="button" aria-label="删除此优惠券" title="删除此优惠券" disabled={busy} onClick={remove}><Trash2 /></button>}

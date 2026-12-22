@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { ArrowRight, ChevronDown, ChevronRight, FilePlus2, FileUp, ListFilter, Merge, Pencil, Plus,
   LoaderCircle, ReceiptText, ShoppingBasket, TicketPercent, Trash2, Undo2, UserRoundPlus, X } from 'lucide-react'
-import { Allocation } from './Allocation'
+import { Allocation, type AllocationLesson } from './Allocation'
 import { insertItems, type Entry, type Save } from './billDraft'
 import { CouponForm } from './CouponForm'
 import { ItemForm, MemberButtons, SplitForm } from './ItemForms'
@@ -10,12 +10,17 @@ import { returnFromImport } from './useBillNavigation'
 import { ItemTitle, usePreview } from './Preview'
 import { Actions, Confirm, Faces, memberTone, Modal, ProjectModal, selectNumericInput, ShortName } from './ui'
 import { memberTheme } from './exportPng'
-import { emptyPart, groupName, isPending, modeLabel, money, partName, percentage, receiptName, sum, yuan,
+import { defaultReceipt, emptyPart, groupName, isPending, modeLabel, money, partName, percentage, receiptName, sum, yuan,
   type Bill, type Item, type Notify, type Project, type SaveRoster, type Shares } from './model'
 import { combineParts, grossCents, reviewMessage } from './pricing'
 
 type Dialog = 'setup' | 'rename-project' | 'add-receipt' | 'rename-receipt' | 'remove-receipt' | 'edit' | 'allocate' | 'split' | 'rename-group' | 'cart' | 'coupon'
+export type EditorLesson = {
+  sweep?: (success: boolean) => void
+  allocation?: AllocationLesson
+}
 type Props = {
+  lesson?: EditorLesson
   bill: Bill; importing: boolean; jobId?: string; recognizing: boolean; roster: string[]; busy: boolean; save: Save; notify: Notify; saveRoster: SaveRoster
   navigate: (path: string) => void; entry?: Entry; changeEntry: (entry?: Entry) => void
 }
@@ -45,8 +50,8 @@ function NameForm({ original, receipts, group, close, busy, submit }: {
   const [name, setName] = useState(() => {
     if (original !== undefined || !receipts) return original ?? ''
     let number = receipts.length + 1
-    while (receipts.includes('账目 ' + number)) number++
-    return '账目 ' + number
+    while (receipts.includes('账单 ' + number)) number++
+    return '账单 ' + number
   })
   const trimmed = name.trim()
   const duplicate = trimmed !== original && receipts?.includes(trimmed)
@@ -57,7 +62,7 @@ function NameForm({ original, receipts, group, close, busy, submit }: {
       if (!invalid && !busy) submit(trimmed)
     }}>
       <div className="dialog-body">
-        <label>{creating ? '账目' : label}名称<input data-initial required maxLength={48} value={name} aria-invalid={duplicate}
+        <label>{label}名称<input data-initial required maxLength={48} value={name} aria-invalid={duplicate}
           onFocus={event => event.target.select()} onChange={event => setName(event.target.value)} /></label>
         {duplicate && <div role="alert" className="warning">账单名称已存在，请换个名称</div>}
       </div>
@@ -87,7 +92,7 @@ function locate(index: number, highlight = false, position?: number) {
   })
 }
 
-export function Editor({ bill, importing, jobId, recognizing, roster, busy, save, saveRoster, notify, navigate, entry, changeEntry }: Props) {
+export function Editor({ bill, importing, jobId, recognizing, roster, busy, save, saveRoster, notify, navigate, entry, changeEntry, lesson }: Props) {
   const [undo, setUndo] = useState<{ previous: Project; label: string; applied: Bill; page: number }>()
   const project = bill.project
   const { result } = bill
@@ -101,9 +106,10 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     if (!item.coupon && pending(index)) incompleteReceipts.add(receipt)
     subtotals.set(receipt, (subtotals.get(receipt) || 0) + result.rows[index].amount)
   })
-  const [dialog, setDialog] = useState<Dialog | null>(null)
-  const [adding, setAdding] = useState(!!entry)
-  const [target, setTarget] = useState(0)
+  const [dialog, setDialog] = useState<Dialog | null>(lesson?.allocation ? 'allocate' : null)
+  const [addingTo, setAddingTo] = useState(entry ? entry.receipt ?? receipts.at(-1) ?? defaultReceipt : undefined)
+  const adding = addingTo !== undefined
+  const [target, setTarget] = useState(lesson?.allocation?.index ?? 0)
   const [partIndex, setPartIndex] = useState(0)
   const [pendingRows, setPendingRows] = useState<Set<string | undefined>>()
   const headingRef = useRef<HTMLDivElement>(null)
@@ -140,7 +146,7 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
   const [files, setFiles] = useState<File[]>([])
   const importFocus = useRef<number | null>(null)
   const [dragging, setDragging] = useState(false)
-  const preview = usePreview(bill)
+  const preview = usePreview(bill, !!lesson)
   const current = items[target]
   const rows = receiptRows(project, pendingRows)
   const partCount = items.reduce((total, item) => total + item.parts.length, 0)
@@ -150,12 +156,12 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
   const saving = busy
   useEffect(() => {
     if (importing) {
-      setAdding(false)
+      setAddingTo(undefined)
       setDialog(null)
       setPendingRows(undefined)
       return
     }
-    if (entry) setAdding(true)
+    if (entry) setAddingTo(entry.receipt ?? receipts.at(-1) ?? defaultReceipt)
     setFiles([])
     if (importFocus.current !== null) {
       locate(importFocus.current, true)
@@ -189,7 +195,7 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     const next = { ...project, items: changed, members: options.members ?? members, receipts: options.receipts ?? receipts }
     const applied = await save(next, options.consumeEntry ? { entry: undefined } : undefined)
     if (!applied) return false
-    if (options.undo) setUndo({ previous: bill.project, label: options.undo, applied, page: now })
+    if (options.undo && !lesson) setUndo({ previous: bill.project, label: options.undo, applied, page: now })
     close()
     if (changed.length !== items.length || options.receipts || options.focus !== undefined) setPendingRows(undefined)
     if (options.focus !== undefined) {
@@ -216,14 +222,18 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
       items: items.map(item => receiptName(item) === previous ? { ...item, receipt: name } : item),
     }
     const draft = entry?.receipt === previous ? { ...entry, receipt: name } : entry
-    if (await save(next, { entry: draft })) close()
+    if (await save(next, { entry: draft })) {
+      if (addingTo === previous) setAddingTo(name)
+      close()
+    }
   }
-  function removeReceipt() {
+  async function removeReceipt() {
     if (saving) return
     const name = receipts[target]
-    return commit(items.filter(item => receiptName(item) !== name), {
-      receipts: receipts.filter(receipt => receipt !== name), undo: '已删除账目',
+    const removed = await commit(items.filter(item => receiptName(item) !== name), {
+      receipts: receipts.filter(receipt => receipt !== name), undo: '已删除账单',
     })
+    if (removed && addingTo === name) setAddingTo(entry?.receipt)
   }
   function replace(item: Item) {
     item = { ...item, uid: items[target].uid }
@@ -298,7 +308,7 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     if (result.pending) {
       const unassigned = items.findIndex(isPending)
       if (unassigned >= 0) return jumpTo(unassigned, true)
-      notify('优惠券所在账目没有正消费金额，请添加商品或改用自定义金额')
+      notify('优惠券所在账单没有正消费金额，请添加商品或改用自定义金额')
       return jumpTo(items.findIndex((_, index) => pending(index)), true)
     }
     navigate(`${bill.id}/settlement`)
@@ -316,6 +326,26 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     if (!visibleReceipts.has(receipt)) visibleReceipts.set(receipt, [])
     if (index !== undefined) visibleReceipts.get(receipt)!.push(index)
   }
+  const itemForm = adding && <ItemForm members={members} receipts={receipts} initialReceipt={addingTo} busy={saving}
+    entry={entry} changeEntry={changeEntry} close={() => setAddingTo(undefined)}
+    submit={async (item, more) => {
+      if (!await insert([item], members)) return false
+      setAddingTo(more ? receiptName(item) : undefined)
+      if (more) formFocus()
+      return true
+    }} />
+  function addActions(receipt: string) {
+    if (addingTo === receipt) return itemForm
+    return <div className="add-actions">
+      <button className="add-line" title="添加条目" disabled={saving} onClick={() => {
+        if (entry) notify('请先完成或取消正在添加的条目')
+        else setAddingTo(receipt)
+        formFocus()
+      }}><Plus />添加条目</button>
+      <button className="add-line" title="添加优惠券" disabled={saving}
+        onClick={() => open('coupon', receipts.indexOf(receipt))}><TicketPercent />添加优惠券</button>
+    </div>
+  }
   function receiptHeader(name: string, hasItems: boolean) {
     const index = receipts.indexOf(name)
     const theme = memberTheme(index)
@@ -326,8 +356,8 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
           <ReceiptText /><strong>{name}</strong>
           <button className="icon rename" aria-label={'重命名账单 ' + name} title="重命名账单" disabled={saving}
             onClick={() => open('rename-receipt', index)}><Pencil /></button>
-          <button className="icon delete-bill" aria-label={'删除账目 ' + name} title="删除此账目" disabled={saving}
-            onClick={() => open('remove-receipt', index)}><Trash2 /></button>
+          <button className="icon delete-bill" aria-label={'删除账单 ' + name} title="删除此账单" disabled={saving}
+            onClick={() => entry?.receipt === name ? notify('请先完成或取消正在添加的条目') : open('remove-receipt', index)}><Trash2 /></button>
         </div>
         <span className="push">小计 <b>{yuan(subtotals.get(name) ?? 0)}</b></span>
       </div>
@@ -389,7 +419,7 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
                   title={`${person} ${yuan(resultPart.allocations[person])}`}><ShortName name={person} peers={members} />{percentage(basis[person], basisTotal)}</span>)
                 : <span className="coupon-wait">{incompleteReceipts.has(receipt) ? '等待商品分配' : '暂无可分摊消费'}</span>}
             </div> : <MemberButtons members={members} shares={part.shares} amounts={resultPart.allocations} highlight={preview.member}
-              disabled={saving} toggle={name => quick(index, position, name)} />}
+              disabled={saving} toggle={name => quick(index, position, name)} practiceSweep={position === 1 ? lesson?.sweep : undefined} />}
           </div>
           <button className={'method' + (part.review ? ' invalid' : '')} disabled={saving || !members.length} aria-busy={saving && !!members.length}
             title={part.review ? reviewMessage(part, resultPart.amount) : combination || '设置分配方式'} onClick={allocate}>
@@ -454,23 +484,14 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
           {Array.from(visibleReceipts, ([receipt, indices]) => <section key={receipt} className="panel receipt-card" aria-label={receipt}>
             {receiptHeader(receipt, indices.length > 0)}
             {indices.map(index => renderItem(index, receipt))}
+            {addActions(receipt)}
           </section>)}
-          <div className="panel item-tools">
-            {adding ? <ItemForm members={members} receipts={receipts} busy={saving} entry={entry} changeEntry={changeEntry} close={() => setAdding(false)}
-              submit={async (item, more) => {
-                if (!await insert([item], members)) return false
-                if (more) formFocus()
-                else setAdding(false)
-                return true
-              }} /> : <div className="add-actions">
-              <button className="add-line" title="添加条目" onClick={() => { setAdding(true); formFocus() }}><Plus />添加条目</button>
-              <button className="add-line" title="添加优惠券" disabled={saving} onClick={() => open('coupon')}><TicketPercent />添加优惠券</button>
-            </div>}
-            {last > 0 && <div className="pager flex">
-              <button className="btn push" onClick={() => { setPage(now - 1); window.scrollTo(0, 0) }} disabled={!now}>上一页</button>
-              {now + 1} / {last + 1}<button className="btn" disabled={now === last} onClick={() => { setPage(now + 1); window.scrollTo(0, 0) }}>下一页</button>
-            </div>}
-          </div>
+          {adding && !visibleReceipts.has(addingTo) && <div className="panel item-tools">{itemForm}</div>}
+          {!adding && !receipts.length && <div className="panel item-tools">{addActions(defaultReceipt)}</div>}
+          {last > 0 && <div className="pager flex">
+            <button className="btn push" onClick={() => { setPage(now - 1); window.scrollTo(0, 0) }} disabled={!now}>上一页</button>
+            {now + 1} / {last + 1}<button className="btn" disabled={now === last} onClick={() => { setPage(now + 1); window.scrollTo(0, 0) }}>下一页</button>
+          </div>}
         </section>
         {!adding && <button className="btn add-receipt" disabled={saving} onClick={() => open('add-receipt')}>
           <FilePlus2 />添加新账单
@@ -487,17 +508,18 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     {dialog === 'rename-group' && current?.parts[partIndex] && current.parts.length > 1 && <NameForm group
       original={groupName(current.parts[partIndex], partIndex)} busy={saving} close={close}
       submit={name => replace({ ...current, parts: current.parts.map((part, position) => position === partIndex ? { ...part, name } : part) })} />}
-    {dialog === 'remove-receipt' && <Confirm close={close} title="删除账目" ok="确认删除" confirm={removeReceipt}>
+    {dialog === 'remove-receipt' && <Confirm close={close} title="删除账单" ok="确认删除" confirm={removeReceipt}>
       确认删除「{receipts[target]}」{subtotals.has(receipts[target]) && <>及其中的全部 {items.filter(item => receiptName(item) === receipts[target]).length} 个条目</>}？
     </Confirm>}
-    {dialog === 'coupon' && <CouponForm close={close} members={members} receipts={receipts} busy={saving} submit={item => insert([item], members)} />}
+    {dialog === 'coupon' && <CouponForm close={close} members={members} receipt={receipts[target] ?? defaultReceipt}
+      busy={saving} submit={item => insert([item], members)} />}
     {dialog === 'edit' && current && (current.coupon
-      ? <CouponForm close={close} members={members} receipts={receipts} busy={saving} item={current} submit={replace} remove={removeCurrent} />
-      : <ItemForm close={close} members={members} receipts={receipts} busy={saving} item={current} submit={saveItem} remove={removeCurrent} />)}
+      ? <CouponForm close={close} members={members} receipt={receiptName(current)} busy={saving} item={current} submit={replace} remove={removeCurrent} />
+      : <ItemForm close={close} members={members} receipts={receipts} busy={saving} item={current} submit={saveItem} remove={lesson ? undefined : removeCurrent} />)}
     {dialog === 'split' && current && <SplitForm item={current} busy={saving} amount={result.rows[target].amount} available={10001 - partCount}
       close={close} submit={parts => commit(items.map((item, index) => index === target ? { ...item, parts } : item), { undo: '已拆分条目' })} />}
     {dialog === 'allocate' && current?.parts[partIndex] && <Allocation name={partName(current, partIndex)} part={current.parts[partIndex]} busy={saving}
-      members={members}
+      members={members} lesson={lesson?.allocation}
       result={result.rows[target].parts[partIndex]} close={close}
       submit={next => replace({ ...current, parts: current.parts.map((part, position) => position === partIndex ? { ...next, name: part.name } : part) })} />}
     {dialog === 'cart' && <Modal title="分配汇总" close={() => { preview.hide(); close() }}><div className="cart mobile-sheet">{cart('dialog')}</div></Modal>}

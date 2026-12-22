@@ -35,7 +35,8 @@ export const day = (updated: string) => updated.slice(0, 10)
 export const sum = (weights: Shares) => Object.values(weights).reduce((total, value) => total + value, 0)
 export const emptyPart = (quantity: string): Part => ({ quantity, shares: {}, note: '', mode: 'equal', locked: {} })
 export const isPending = (item: Item) => item.parts.some(part => part.mode !== 'spend' && (part.review || !Object.keys(part.shares).length))
-export const receiptName = (item: Item) => item.receipt || '账目 1'
+export const defaultReceipt = '账单 1'
+export const receiptName = (item: Item) => item.receipt || defaultReceipt
 export const modeLabel = { equal: '均分', ratio: '比例', manual: '自定义', spend: '按金额' }
 export const couponModes = ['spend', 'manual'] as const
 export const percentage = (amount: number, total: number) => `${Number((amount * 100 / total).toFixed(2))}%`
@@ -70,7 +71,8 @@ export function reportFor({ project, updated, result }: Bill): ExportReport {
         item.parts.forEach((part, partIndex) => {
           const row = result.rows[index].parts[partIndex]
           if (!Object.hasOwn(row.allocations, name)) return
-          lines.push({ partId: `${index}-${partIndex}`, name: partName(item, partIndex), note: [grouped && receiptName(item), item.note, part.note].filter(Boolean).join(' · '),
+          lines.push({ partId: `${index}-${partIndex}`, name: partName(item, partIndex),
+            note: [grouped && receiptName(item), item.note, part.note].filter(Boolean).join(' · '),
             adjustment: item.adjustment, coupon: item.coupon, amount: row.amount, fraction: allocationFraction(part, row, name),
             allocated: row.allocations[name] })
         })

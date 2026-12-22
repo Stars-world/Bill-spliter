@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { ArrowLeft, CircleAlert, FolderOpen, LoaderCircle, Plane, Plus, Soup, TentTree, Trash2, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, CircleAlert, FolderOpen, LoaderCircle, Plane, Plus, Soup, TentTree, Trash2, X } from 'lucide-react'
 import { api, go, yuan, type Bill, type HomeData, type Notify, type Project, type SaveRoster, type Summary } from './model'
 import { Confirm, Faces, Modal, ProjectModal, Roster } from './ui'
 import { cacheDraft, changeProject, clearDraft, insertItems, modified as hasChanges, newEntry, openDraft, withItems, type Editing, type Entry, type Save } from './billDraft'
@@ -9,7 +9,10 @@ import { useBillNavigation } from './useBillNavigation'
 import { useBillSync } from './useBillSync'
 import { Editor } from './Editor'
 import { Settlement } from './Settlement'
+import * as picnic from './tourData'
 import './style.css'
+
+const Tutorial = lazy(() => import('./Tutorial'))
 
 function modified(updated: string) {
   const date = new Date(updated)
@@ -76,7 +79,16 @@ function Home({ data, refresh, notify, saveRoster, active }: {
           <time dateTime={row.updated} title={new Date(row.updated).toLocaleString('zh-CN')}>{modified(row.updated)}</time>
         </div>
       })}
-      {!data.projects.length && <div className="empty"><img src="/ledger.svg" alt="" />还没有账单</div>}
+      <div className="project-grid project-row tour-row">
+        <div className="project-title">
+          <a className="tour-link flex" href="#/tutorial">
+            <span className="tile" data-tone="1"><BookOpen /></span>
+            <strong>{picnic.title}</strong><span className="tour-tag">教程</span>
+          </a>
+        </div>
+        <Faces members={picnic.members} /><span className="count">{picnic.products.length} 项</span>
+        <strong className="money">{yuan(picnic.total)}</strong>
+      </div>
     </section>
     {dialog === 'create' && <ProjectModal roster={data.members} submit={create} saveRoster={saveRoster} close={close} />}
     {dialog && dialog !== 'create' && <Confirm close={close} ok="确认删除" confirm={remove} title="删除账单">
@@ -107,6 +119,7 @@ function App() {
     timer.current = window.setTimeout(() => setMessage(''), 5500)
   }, [])
   const [id, section, jobId] = route.replace(/^#\/?/, '').split('/')
+  const tutorial = id === 'tutorial'
   const current = editing?.bill.id === id ? editing?.bill : undefined
   const importing = section === 'import'
   const settle = section === 'settlement' && current && !dirty && !current.result.pending && current.project.items.length > 0
@@ -115,7 +128,7 @@ function App() {
     requestAnimationFrame(() => notify(bill.result.pending || !bill.project.items.length
       ? '账单已更新，请先完成分配' : '账单已更新，请核对结果清单后重新导出'))
   }, [notify])
-  const editorPage = !section && !!id
+  const editorPage = !tutorial && !section && !!id
   const { session, offline } = useBillSync(editorPage ? current?.id : undefined, editorKey, editing, updateDraft, notify)
   const refresh = () => setRevision(value => value + 1)
   useEffect(() => {
@@ -128,6 +141,23 @@ function App() {
     const wheel = (event: WheelEvent) => {
       if (event.ctrlKey && !event.defaultPrevented) event.preventDefault()
     }
+    let start: Touch | undefined
+    const touchStart = (event: TouchEvent) => {
+      start = event.touches.length === 1 && window.scrollY <= 0 ? event.touches[0] : undefined
+    }
+    const blockPull = (event: TouchEvent) => {
+      if (!start || !event.cancelable || event.touches.length !== 1 || window.scrollY > 0) return
+      const current = event.touches[0]
+      if (current.clientY - start.clientY <= Math.abs(current.clientX - start.clientX)) return
+      for (const element of event.composedPath()) {
+        if (element instanceof Element && element.scrollTop > 0) return
+      }
+      event.preventDefault()
+    }
+    if (!CSS.supports('overscroll-behavior-y', 'none')) {
+      document.addEventListener('touchstart', touchStart, { passive: true })
+      document.addEventListener('touchmove', blockPull, { passive: false })
+    }
     document.addEventListener('pointerdown', pointer, true)
     document.addEventListener('keydown', keyboard, true)
     document.addEventListener('gesturestart', preventZoom, { passive: false })
@@ -137,6 +167,8 @@ function App() {
       document.removeEventListener('keydown', keyboard, true)
       document.removeEventListener('gesturestart', preventZoom)
       document.removeEventListener('wheel', wheel)
+      document.removeEventListener('touchstart', touchStart)
+      document.removeEventListener('touchmove', blockPull)
     }
   }, [])
   useLayoutEffect(() => {
@@ -160,6 +192,7 @@ function App() {
     if (current && section && !importing && !settle) replace(id)
   }, [current, section, importing, settle, id])
   useEffect(() => {
+    if (tutorial) return
     let active = true
     const sequence = editSequence.current
     const initial = current
@@ -185,7 +218,7 @@ function App() {
     return () => { active = false }
   }, [id, revision, editorPage])
   useEffect(() => {
-    if (importing) return
+    if (importing || tutorial) return
     const request = new AbortController()
     let timer: number
     async function check() {
@@ -203,8 +236,12 @@ function App() {
   }, [importing, id])
   useEffect(() => {
     const subpage = settle ? '结果清单' : importing ? (jobId ? '识别详情' : '导入账单') : ''
-    document.title = current ? [current.project.title, subpage, '爱拼拼'].filter(Boolean).join(' · ') : '爱拼拼 · 全部账单'
-  }, [current, settle, importing, jobId])
+    document.title = tutorial ? '使用教程 · 爱拼拼' : current ? [current.project.title, subpage, '爱拼拼'].filter(Boolean).join(' · ') : '爱拼拼 · 全部账单'
+  }, [current, settle, importing, jobId, tutorial])
+  if (tutorial) return <Suspense fallback={<div className="empty" role="status">正在打开教程…</div>}>
+    <Tutorial exit={() => navigate('')} exiting={!!destination} />
+    {destination && <Confirm title="是否退出教程？" ok="退出教程" close={cancel} confirm={proceed} />}
+  </Suspense>
   const saveRoster: SaveRoster = async members => {
     if (!home) return false
     try {

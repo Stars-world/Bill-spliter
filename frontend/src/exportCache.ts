@@ -19,6 +19,16 @@ async function isCurrent(source: RecordInfo, signal: AbortSignal) {
   return latest.version === source.version && latest.updated === source.updated
 }
 
+export async function renderExport(report: ExportReport, signal: AbortSignal) {
+  const strips: Blob[] = []
+  const file = await exportPng(report, strip => {
+    signal.throwIfAborted()
+    strips.push(strip)
+  })
+  signal.throwIfAborted()
+  return { file, strips }
+}
+
 export async function getExportImage(source: RecordInfo, report: ExportReport, signal: AbortSignal) {
   const selection = report.members.map(member => member.index)
   const key = JSON.stringify([source.id, source.version, source.updated, selection, !!report.partial])
@@ -30,12 +40,7 @@ export async function getExportImage(source: RecordInfo, report: ExportReport, s
     return cached
   }
 
-  const strips: Blob[] = []
-  const file = await exportPng(report, strip => {
-    signal.throwIfAborted()
-    strips.push(strip)
-  })
-  signal.throwIfAborted()
+  const { file, strips } = await renderExport(report, signal)
   if (!await isCurrent(source, signal)) return
 
   const bytes = strips.reduce((total, strip) => total + strip.size, file.size)

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { Download, LoaderCircle, Pointer } from 'lucide-react'
-import { getExportImage } from './exportCache'
+import { CircleCheck, Download, LoaderCircle, Pointer, X } from 'lucide-react'
+import { getExportImage, renderExport } from './exportCache'
 import type { ExportReport } from './exportPng'
 import { api, type Bill, type RecordInfo } from './model'
 import { Modal } from './ui'
@@ -9,6 +9,9 @@ type ImagePart = { url: string; width: number; height: number }
 type Preview = { file: File; url: string; image?: ImagePart; strips: ImagePart[] }
 type Point = { x: number; y: number }
 type Gesture = Point & { distance: number }
+
+const appleTouch = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 
 async function dimensions(blob: Blob) {
   const header = new DataView(await blob.slice(16, 24).arrayBuffer())
@@ -97,17 +100,21 @@ function ExportPaper({ parts, title, onError }: { parts: ImagePart[]; title: str
       paper.removeEventListener('click', fit)
     }
   }, [])
-  return <div className="export-paper" ref={ref}>
+  const nativeImageMenu = appleTouch && parts.length === 1
+  return <div className="export-paper" ref={ref} data-native-image-menu={nativeImageMenu || undefined}>
     {parts.map((part, index) => <img key={part.url} src={part.url} width={part.width} height={part.height}
+      inputMode={nativeImageMenu ? 'none' : undefined} tabIndex={nativeImageMenu ? -1 : undefined}
+      onFocus={nativeImageMenu ? event => event.currentTarget.blur() : undefined}
+      onBeforeInput={event => event.preventDefault()} onPaste={event => event.preventDefault()} onCut={event => event.preventDefault()}
+      onDrop={event => event.preventDefault()}
       alt={index ? '' : title + ' · 结果清单'} loading={index ? 'lazy' : 'eager'} onError={onError} />)}
   </div>
 }
 
-export function ExportPreview({ source, report, close, onUpdated }: {
-  source: RecordInfo; report: ExportReport; close: () => void; onUpdated: (bill: Bill) => void
+export function ExportPreview({ source, report, close, onUpdated, onComplete }: {
+  source?: RecordInfo; report: ExportReport; close: () => void; onUpdated: (bill: Bill) => void; onComplete?: () => void
 }) {
-  const mobile = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|Windows Phone/i.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const mobile = appleTouch || /Android|Mobile|HarmonyOS|Windows Phone/i.test(navigator.userAgent)
   const [preview, setPreview] = useState<Preview>()
   const [error, setError] = useState('')
 
@@ -121,8 +128,9 @@ export function ExportPreview({ source, report, close, onUpdated }: {
       return url
     }
     async function render() {
-      const image = await getExportImage(source, report, signal)
+      const image = source ? await getExportImage(source, report, signal) : await renderExport(report, signal)
       if (!image) {
+        if (!source) return
         const latest = await api<Bill>(`projects/${source.id}`, 'GET', undefined, signal)
         if (latest.id !== source.id) throw new Error('账单信息不一致，请刷新后重试')
         if (!signal.aborted) onUpdated(latest)
@@ -132,10 +140,10 @@ export function ExportPreview({ source, report, close, onUpdated }: {
       const size = await dimensions(file)
       const sizes = await Promise.all(strips.map(dimensions))
       const useOriginal = !strips.length || size.height <= 16_384
-      const inline = mobile && useOriginal ? await inlineImage(file).catch(() => undefined) : undefined
+      const inline = mobile && file.size <= 32 * 1024 * 1024 ? await inlineImage(file).catch(() => undefined) : undefined
       if (signal.aborted) return
-      const url = createUrl(file)
-      setPreview({ file, url, image: useOriginal ? { ...size, url: inline ?? url } : undefined,
+      const url = inline ?? createUrl(file)
+      setPreview({ file, url, image: useOriginal ? { ...size, url } : undefined,
         strips: sizes.map((part, index) => ({ ...part, url: createUrl(strips[index]) })) })
     }
     render().catch(error => {
@@ -148,12 +156,20 @@ export function ExportPreview({ source, report, close, onUpdated }: {
     if (preview?.image && preview.strips.length) setPreview({ ...preview, image: undefined })
     else setError('预览加载失败')
   }
+  function dismiss() {
+    onComplete?.()
+    close()
+  }
   const parts = preview?.image ? [preview.image] : preview?.strips
   const imageRatio = parts && parts[0].width / parts.reduce((sum, part) => sum + part.height, 0)
-  return <Modal title="图片预览" frameless close={close}>
+  return <Modal title="图片预览" frameless close={dismiss}>
+    <button className="export-close" type="button" aria-label="关闭图片预览" title="关闭图片预览" onClick={dismiss}><X /></button>
     <div className="export-canvas" role="region" aria-label="结果清单图片" tabIndex={0}
       style={{ '--image-ratio': imageRatio } as CSSProperties}
       data-strips={preview && !preview.image ? '' : undefined}>
+      {preview && !error && onComplete && <div className="practice-note flex" role="status">
+        <CircleCheck /><span>教程完成！你可以继续操作，返回全部账单后自动重置。</span>
+      </div>}
       {preview && !error && (mobile || !preview.image) && <div className="export-hint" role="status">
         {preview.image ? <><Pointer />长按图片保存或分享</> : '请用下载图标保存完整长图'}
       </div>}

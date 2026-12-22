@@ -1,17 +1,18 @@
 import { useRef, useState } from 'react'
 import { newEntry, type Entry } from './billDraft'
 import { Plus, TicketPercent, Trash2, X } from 'lucide-react'
-import { defaultGroupName, emptyPart, modeLabel, receiptName, yuan, type Item, type Part, type Shares } from './model'
+import { defaultGroupName, defaultReceipt, emptyPart, modeLabel, receiptName, yuan, type Item, type Part, type Shares } from './model'
 import type { WorkbookPreview } from './recognition'
-import { Actions, memberTone, Modal, ShortName } from './ui'
+import { Actions, memberTone, Modal, NoteField, ShortName } from './ui'
 import { apportion, decimalInput, initialPrice, pricePreview, repricedParts } from './pricing'
 import { PriceFields, PriceInput } from './PriceFields'
 import { SelectableChips } from './SelectableChips'
 
-export function MemberButtons({ members, shares, amounts, toggle, disabled, highlight }: {
+export function MemberButtons({ members, shares, amounts, toggle, disabled, highlight, practiceSweep }: {
+  practiceSweep?: (success: boolean) => void
   members: string[]; shares: Shares; amounts?: Shares; toggle: (name: string) => void; disabled?: boolean; highlight?: string
 }) {
-  return <SelectableChips>{members.map(name => {
+  return <SelectableChips practiceSweep={practiceSweep}>{members.map(name => {
     const active = Object.hasOwn(shares, name)
     return <button type="button" className="chip" key={name} aria-label={name} disabled={disabled} data-tone={memberTone(name)} aria-pressed={active}
       title={active && amounts && Object.hasOwn(amounts, name) ? `${name} ${yuan(amounts[name])}` : name}
@@ -21,7 +22,7 @@ export function MemberButtons({ members, shares, amounts, toggle, disabled, high
 
 type ItemFormProps = {
   item?: Item; close: () => void; submit: (item: Item, more: boolean) => Promise<boolean>; remove?: () => void
-  members: string[]; busy: boolean; entry?: Entry; changeEntry?: (entry?: Entry) => void; receipts?: string[]
+  members: string[]; busy: boolean; entry?: Entry; changeEntry?: (entry?: Entry) => void; receipts?: string[]; initialReceipt?: string
 }
 
 function initialValues(item?: Item) {
@@ -31,11 +32,12 @@ function initialValues(item?: Item) {
   }
 }
 
-export function ItemForm({ item, close, submit, remove, members, busy, entry, changeEntry, receipts = [] }: ItemFormProps) {
+export function ItemForm({ item, close, submit, remove, members, busy, entry, changeEntry, receipts = [], initialReceipt }: ItemFormProps) {
   const inline = !item
   const [fields, setFields] = useState<Entry>(() => entry ?? initialValues(item))
-  const [receiptIndex, setReceiptIndex] = useState(() => receipts.indexOf(item ? receiptName(item) : entry?.receipt ?? ''))
-  const receipt = entry?.receipt && receipts.includes(entry.receipt) ? entry.receipt : receipts[receiptIndex] ?? receipts.at(-1) ?? '账目 1'
+  const [chosenReceipt, setChosenReceipt] = useState(item ? receiptName(item) : initialReceipt)
+  const destination = entry?.receipt ?? chosenReceipt
+  const receipt = destination && receipts.includes(destination) ? destination : receipts.at(-1) ?? defaultReceipt
   const { name, pricing, note, selected } = fields
   const { price, quantity } = pricing
   function change(patch: Partial<Entry>) {
@@ -45,7 +47,7 @@ export function ItemForm({ item, close, submit, remove, members, busy, entry, ch
     const filled = next.name || pricing.price || pricing.paidText || next.note || pricing.discountText || next.selected.length || pricing.quantity !== '1'
     changeEntry?.(filled ? next : undefined)
   }
-  const [extras, setExtras] = useState(!!note)
+  const [extras, setExtras] = useState(false)
   const nameRef = useRef<HTMLInputElement>(null)
   const preview = pricePreview(pricing)
   const invalid = preview.amount === undefined || !name.trim()
@@ -61,7 +63,7 @@ export function ItemForm({ item, close, submit, remove, members, busy, entry, ch
       parts: repricedParts(item.parts, units, preview.amount) } : newEntry({ ...fields, receipt }, { members, receipts })
     if (await submit(next, more)) {
       if (more) {
-        setFields(initialValues()); setReceiptIndex(receipts.indexOf(receipt)); setExtras(false)
+        setFields(initialValues()); setChosenReceipt(receipt); setExtras(false)
         requestAnimationFrame(() => nameRef.current?.focus())
       }
     }
@@ -76,8 +78,8 @@ export function ItemForm({ item, close, submit, remove, members, busy, entry, ch
     }} />
   const prices = <PriceFields draft={pricing} preview={preview} grouped={!!item && item.parts.length > 1}
     errors={!inline && !price ? { price: '请填写单价' } : undefined} change={next => change({ pricing: next })} />
-  const receiptSelect = receipts.length > 1 && <label className="receipt-select">所属账目<select aria-label="所属账目" value={receipt} onChange={event => {
-    setReceiptIndex(event.target.selectedIndex)
+  const receiptSelect = receipts.length > 1 && <label className="receipt-select">所属账单<select aria-label="所属账单" value={receipt} onChange={event => {
+    setChosenReceipt(event.target.value)
     change({ receipt: event.target.value })
   }}>
     {receipts.map(name => <option key={name}>{name}</option>)}
@@ -91,10 +93,10 @@ export function ItemForm({ item, close, submit, remove, members, busy, entry, ch
     {receiptSelect}<div className="draft-fields">
       {nameInput}{prices}
     </div>
-    {extras && <label>备注<input aria-label="备注" maxLength={200} value={note} placeholder="选填" onChange={event => change({ note: event.target.value })} /></label>}
+    {extras && <input autoFocus aria-label="备注" maxLength={200} value={note} placeholder="备注（可选）" onChange={event => change({ note: event.target.value })} />}
     <div className="draft-footer">{memberButtons}
       <div className="draft-actions">
-        {!extras && <button className="link" type="button" onClick={() => setExtras(true)}>添加备注</button>}
+        {!extras && <button className="link add-note" type="button" title={note || undefined} onClick={() => setExtras(true)}>添加备注</button>}
         <button className="btn primary" type="submit" disabled={invalid || busy} aria-busy={busy && !invalid} title="按 Enter 添加并继续录入">添加</button>
         <button className="icon" type="button" title="取消添加" disabled={busy} onClick={() => { changeEntry?.(); close() }}><X /></button>
       </div>
@@ -106,7 +108,7 @@ export function ItemForm({ item, close, submit, remove, members, busy, entry, ch
         {nameInput}
         {receiptSelect}
         <div className="two-columns price-grid">{prices}</div>
-        <label>备注<textarea maxLength={200} value={note} rows={2} placeholder="选填" onChange={event => change({ note: event.target.value })} /></label>
+        <NoteField multiline value={note} change={note => change({ note })} />
       </div>
       <Actions close={close} ok="保存" disabled={invalid} busy={busy}>
         {remove && <button type="button" className="plain red remove-item" aria-label="删除此条目" title="删除此条目" disabled={busy} onClick={remove}><Trash2 /></button>}

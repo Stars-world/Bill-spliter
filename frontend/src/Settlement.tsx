@@ -34,11 +34,17 @@ export function Details({ member, peers }: { member: ExportReport['members'][num
   </section>
 }
 
-export function Settlement({ bill, onUpdated }: { bill: Bill; onUpdated: (bill: Bill) => void }) {
+type SettlementProps = { bill: Bill } & (
+  { onUpdated: (bill: Bill) => void; practice?: never } |
+  { onUpdated?: never; practice: { back: () => void; guided: boolean; finishTour?: () => void } }
+)
+
+export function Settlement({ bill, onUpdated, practice }: SettlementProps) {
   const report = useMemo(() => reportFor(bill), [bill])
   const [hidden, setHidden] = useState<Set<string>>(() => new Set())
   const visible = useMemo(() => visibleReport(report, hidden), [report, hidden])
   const [preview, setPreview] = useState<ExportReport>()
+  const image = practice?.finishTour ? visible : preview
   const refreshBill = useCallback((latest: Bill) => {
     setPreview(undefined)
     setHidden(previous => {
@@ -46,7 +52,7 @@ export function Settlement({ bill, onUpdated }: { bill: Bill; onUpdated: (bill: 
       const selected = new Set(bill.project.members.filter(name => !previous.has(name)))
       return new Set(latest.project.members.filter(name => !selected.has(name)))
     })
-    onUpdated(latest)
+    onUpdated?.(latest)
   }, [bill, onUpdated])
   function toggleMember(name: string) {
     setHidden(previous => {
@@ -58,7 +64,7 @@ export function Settlement({ bill, onUpdated }: { bill: Bill; onUpdated: (bill: 
   }
   return <main className="wrap settlement">
     <div className="flex page-heading">
-      <button className="plain" onClick={() => go(bill.id)}><ArrowLeft />返回账单</button>
+      <button className="plain" onClick={practice?.back ?? (() => go(bill.id))}><ArrowLeft />返回账单</button>
       <button className="btn primary push" onClick={() => setPreview(visible)} disabled={!visible.members.length}
         title={visible.members.length ? `导出当前显示的 ${visible.members.length} 人` : '请选择要导出的成员'}>
         <Download />导出图片</button>
@@ -73,6 +79,7 @@ export function Settlement({ bill, onUpdated }: { bill: Bill; onUpdated: (bill: 
           const shown = !hidden.has(member.name)
           const Visibility = shown ? Eye : EyeOff
           return <button key={member.name} style={memberStyle(member.index)} title={`${shown ? '隐藏' : '显示'}${member.name}的明细`}
+            disabled={practice?.guided && shown && visible.members.length === 1}
             aria-pressed={shown} aria-label={`${member.name}，${yuan(member.total)}`} onClick={() => toggleMember(member.name)}>
             <span><ShortName name={member.name} peers={bill.project.members} /></span>
             <strong>{yuan(member.total)}</strong><Visibility aria-hidden />
@@ -84,6 +91,7 @@ export function Settlement({ bill, onUpdated }: { bill: Bill; onUpdated: (bill: 
     {visible.members.map(member => <div key={member.name} id={`member-${member.index}`} className="panel receipt-member" style={memberStyle(member.index)}>
       <Details member={member} peers={bill.project.members} />
     </div>)}
-    {preview && <ExportPreview source={bill} report={preview} close={() => setPreview(undefined)} onUpdated={refreshBill} />}
+    {image && <ExportPreview source={practice ? undefined : bill} report={image} close={() => setPreview(undefined)}
+      onUpdated={refreshBill} onComplete={practice?.finishTour} />}
   </main>
 }

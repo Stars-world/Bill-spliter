@@ -21,10 +21,12 @@ frontend/src/**
 !frontend/src/**/*.ts
 !frontend/src/**/*.tsx
 !frontend/src/**/*.css
+!frontend/src/picnic.woff2
 !frontend/public/
 frontend/public/*
 !frontend/public/*.svg
 !frontend/public/bill-template.xlsx
+!frontend/public/xiaolai-OFL.txt
 **/.env*
 **/*.sqlite*
 **/*.db

@@ -1,5 +1,6 @@
 :root {
   scrollbar-gutter: stable;
+  overscroll-behavior-y: none;
   touch-action: pan-x pan-y;
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   color: var(--ink);
@@ -105,6 +106,8 @@ strong { font-weight: 650 }
 .plain, .link { font-size: var(--body); font-weight: 500 }
 .plain:hover, .back:hover, .link:hover { color: var(--accent-text) }
 .link { color: var(--blue) }
+.link.add-note { min-height: 32px; margin-right: auto; color: var(--blue) }
+.add-note:hover { text-decoration: underline; text-underline-offset: 3px }
 .top { background: var(--surface); border-bottom: 1px solid var(--line) }
 .top .wrap { height: 54px; display: flex; align-items: center; gap: 25px }
 .brand img { display: block; width: auto; height: 35px }
@@ -136,7 +139,6 @@ main { padding-bottom: 64px }
 }
 .table-label, th { font-size: var(--sm); color: #5b6980; font-weight: 500; background: var(--subtle) }
 .project-grid.table-label { height: 46px; position: sticky; top: 0; z-index: 3 }
-.project-list:has(.empty) .table-label { display: none }
 .project-grid > :is(:nth-child(4), :nth-child(5)) { text-align: right }
 .project-row { min-height: 84px; position: relative; padding-block: 16px; border-top: 1px solid var(--line); transition: background-color .15s }
 .project-row:nth-child(odd), tbody tr:nth-child(even) { background: var(--stripe) }
@@ -158,6 +160,10 @@ main { padding-bottom: 64px }
 .tile svg { width: 23px; height: 23px }
 .example, .tag { font-size: 11px; border-radius: 4px; border: 1px solid var(--line); padding: 1px 5px; color: var(--muted); white-space: nowrap; font-weight: 500 }
 .example { margin-left: -4px; background: var(--surface) }
+.tour-tag {
+  color: var(--accent-text); background: #ffecd5; border: 1px solid #ffc789; border-radius: 5px;
+  font-size: 12px; font-weight: 650; line-height: 18px; padding: 1px 6px; white-space: nowrap;
+}
 .money { font-size: 17px; letter-spacing: .1px; overflow-wrap: anywhere }
 .count, time { font-size: 14px }
 .count { color: var(--secondary) }
@@ -288,7 +294,7 @@ main { padding-bottom: 64px }
 }
 @media (prefers-reduced-motion: no-preference) {
   button.chip { transition: background-color .15s, border-color .15s, color .15s }
-  .selectable-chips button:enabled:active { animation: chip-ready .18s ease-out .5s }
+  .selectable-chips button:enabled:active { animation: chip-ready .18s ease-out 250ms }
 }
 @keyframes chip-ready { 50% { transform: scale(1.07) } }
 button.chip:not(:disabled):active { filter: brightness(.94) }
@@ -340,9 +346,9 @@ button.chip:not(:disabled):active { filter: brightness(.94) }
 @keyframes locate {
   0%, 45% { background-color: var(--accent-bg); box-shadow: inset 3px 0 var(--orange) }
 }
-.receipt-card + .item-tools { margin-top: 14px }
+.receipt-card > :is(.add-actions, .inline-item) { border-top: 1px solid var(--line) }
 .add-actions { display: grid; grid-template-columns: repeat(2, 1fr) }
-.add-line { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 59px; font-size: var(--body); font-weight: 550; color: var(--secondary) }
+.add-line { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 46px; font-size: var(--body); font-weight: 550; color: var(--secondary) }
 .add-line + .add-line { border-left: 1px dashed var(--border) }
 .add-line + .add-line svg { color: var(--danger); stroke-width: 1.8 }
 .add-line svg { color: var(--orange); stroke-width: 2.4 }
@@ -351,7 +357,7 @@ button.chip:not(:disabled):active { filter: brightness(.94) }
 .add-receipt svg { color: var(--blue) }
 .inline-item {
   display: grid; padding: 18px var(--gutter); gap: 16px; background: #fffaf5;
-  scroll-margin: 54px 0 110px;
+  scroll-margin: 112px 0 110px;
 }
 .inline-item > *, .inline-item label { min-width: 0 }
 .draft-fields {
@@ -397,7 +403,7 @@ button.chip:not(:disabled):active { filter: brightness(.94) }
 .split-line strong { flex: none; margin-left: auto; white-space: nowrap; color: var(--ink) }
 .split-groups > .link { margin: 10px auto }
 .split-total { font-size: var(--body); color: var(--success); flex-wrap: wrap }
-.pager { border-top: 1px solid var(--line); padding: 12px 22px; font-size: 13px }
+.pager { padding-top: 14px; font-size: 13px }
 .pager .btn { padding: 6px 10px; min-height: 32px }
 .cart.panel { position: sticky; top: 22px; box-shadow: var(--floating); max-height: calc(100dvh - 44px); display: flex; flex-direction: column; overflow: hidden }
 .cart > header { flex: none }
@@ -454,6 +460,11 @@ dialog.wide { width: min(660px, calc(100vw - 28px)) }
 .dialog-body { padding: 24px 26px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 20px; overflow-wrap: anywhere }
 .dialog-body > * { flex-shrink: 0 }
 .dialog-body.confirm { display: block; line-height: 1.8 }
+dialog:has(.confirm-question) { max-width: 330px }
+.confirm-question { padding: 24px 16px 4px; text-align: center }
+.confirm-question + .actions { border: 0; padding: 18px 22px 22px }
+.confirm-question + .actions .spacer { display: none }
+.confirm-question + .actions .btn { flex: 1 }
 label:not(.check), .fields { display: flex; flex-direction: column; gap: 8px }
 label, .field-name { font-size: var(--body); font-weight: 550; color: var(--secondary) }
 .fields { gap: 12px }
@@ -465,8 +476,11 @@ label, .field-name { font-size: var(--body); font-weight: 550; color: var(--seco
 .actions .remove-item { width: 40px; height: 40px; padding: 0; border-radius: var(--control-radius) }
 .remove-item:hover { color: var(--danger); background: var(--danger-bg) }
 .check { cursor: pointer; min-width: 0; overflow-wrap: anywhere; font-weight: 500 }
-.highlight { color: var(--accent-text); font-weight: 650 }
+.highlight { color: var(--accent-text) }
 .segments { display: flex; border-radius: var(--control-radius); padding: 4px; background: var(--subtle); gap: 4px }
+.coupon-modes { gap: 16px; background: var(--surface) }
+.coupon-modes .field-name { font-weight: 650; color: var(--ink); cursor: default }
+.coupon-modes .segments { flex: 1 }
 .segments button { flex: 1; padding: 8px; border-radius: 4px; font-size: 14px; font-weight: 550; color: var(--secondary) }
 .segments button:hover { color: var(--ink) }
 .segments button[aria-pressed=true] { background: var(--surface); color: var(--accent-text); box-shadow: 0 1px 4px #2026301f; font-weight: 650 }
@@ -597,7 +611,7 @@ td:first-child, th:first-child { text-align: left }
   .receipt-title strong { font-size: 16px }
   .receipt-bar .push { font-size: var(--sm) }
   .receipt-bar .push b { font-size: 15px; margin-left: 0 }
-  .add-line { min-height: 50px; font-size: var(--sm); gap: 4px }
+  .add-line { min-height: 42px; font-size: var(--sm); gap: 4px }
   .add-line svg { width: 16px; height: 16px }
   .item-grid {
     --item-gap: 10px; --method-width: clamp(80px, 25vw, 130px);
@@ -625,7 +639,7 @@ td:first-child, th:first-child { text-align: left }
   .split-child .description, .split-child .assignment { padding-left: 20px }
   .split-child::before, .split-child::after { left: calc(var(--gutter) + 2px) }
   .split-child::before { width: 12px }
-  .inline-item { gap: 13px; scroll-margin-top: 16px }
+  .inline-item { gap: 13px; scroll-margin-top: 64px }
   .draft-fields, .two-columns:has(.discount-field) { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); column-gap: 10px }
   .draft-fields > .price-field:nth-child(3) .field-error { right: 0 }
   .discount-input { --unit-width: 28px }

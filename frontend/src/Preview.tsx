@@ -31,7 +31,7 @@ export function ItemTitle({ name, disabled, edit, info }: {
   </div>
 }
 
-export function usePreview(bill: Bill) {
+export function usePreview(bill: Bill, guided = false) {
   const [anchor, setAnchor] = useState<Anchor>()
   const timer = useRef<number>(0)
   const keep = () => window.clearTimeout(timer.current)
@@ -68,11 +68,16 @@ export function usePreview(bill: Bill) {
     const showName = surface !== 'compact' || bill.project.members.some(name => name !== member && [...name][0] === [...member][0])
     const preview = (node: HTMLButtonElement) => show({ member, title: member, node, surface })
     return <button key={member} aria-label={`查看${member}的明细`} aria-expanded={member === anchor?.member && surface === anchor.surface}
-      onPointerEnter={event => { if (event.pointerType === 'mouse') preview(event.currentTarget) }}
+      onPointerEnter={event => { if (!guided && event.pointerType === 'mouse') preview(event.currentTarget) }}
+      onPointerMove={guided ? event => {
+        if (event.pointerType === 'mouse' && anchor?.node !== event.currentTarget && matchMedia('(hover: hover)').matches) preview(event.currentTarget)
+      } : undefined}
       onPointerLeave={event => { if (event.pointerType === 'mouse') leave() }}
       onFocus={event => { if (event.currentTarget.matches(':focus-visible')) preview(event.currentTarget) }}
       onBlur={leave} onClick={event => {
-        if (anchor?.node === event.currentTarget && event.nativeEvent instanceof PointerEvent && event.nativeEvent.pointerType === 'touch') hide()
+        const pointer = 'pointerType' in event.nativeEvent && event.nativeEvent.pointerType
+        const tap = pointer === 'touch' || pointer === 'pen' || !window.matchMedia('(hover: hover)').matches
+        if (anchor?.node === event.currentTarget && tap) hide()
         else preview(event.currentTarget)
       }}>
       <Avatar name={member} />{showName && <ShortName name={member} peers={bill.project.members} />}

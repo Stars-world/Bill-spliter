@@ -1,5 +1,5 @@
 import { calculate } from './calculate'
-import { emptyPart, receiptName, type Bill, type Item, type Project, type RecordInfo } from './model'
+import { defaultReceipt, emptyPart, receiptName, type Bill, type Item, type Project, type RecordInfo } from './model'
 import { decimalInput, pricePreview, type PriceDraft } from './pricing'
 
 export type Entry = { name: string; pricing: PriceDraft; note: string; selected: string[]; receipt?: string }
@@ -17,14 +17,14 @@ export function newEntry(fields: Entry, { members, receipts }: Pick<Project, 'me
   const shares = Object.fromEntries(selected.filter(person => members.includes(person)).map(person => [person, 1]))
   return {
     name: name.trim(), price: decimalInput(pricing.price), quantity, discount: preview.discount, note: note.trim(),
-    receipt: receipt && receipts.includes(receipt) ? receipt : receipts.at(-1) || '账目 1',
+    receipt: receipt && receipts.includes(receipt) ? receipt : receipts.at(-1) || defaultReceipt,
     adjustment: false, parts: [{ ...emptyPart(quantity), shares }],
   }
 }
 
 export function withItems(project: Project, items: Item[]): Project {
   const receipts = [...new Set([...project.receipts, ...items.map(receiptName)])]
-  if (receipts.length > 2000) throw new Error('每张账单最多 2000 个账目')
+  if (receipts.length > 2000) throw new Error('每个账本最多 2000 张账单')
   const identified = items.map(item => item.uid ? item : { ...item, uid: crypto.getRandomValues(new Uint32Array(4)).join('-') })
   return { ...project, receipts, items: identified, settled: false }
 }

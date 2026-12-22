@@ -12,7 +12,7 @@
 
 - **Multiple receipts per bill.** Enter items manually, import an Excel workbook, or upload receipt photos. Each receipt has its own subtotal.
 - **Shared editing.** Open the same bill on multiple devices to work together. Any editor can save the shared draft.
-- **Item-level splits.** Tap a name or hold it for 500 ms and swipe horizontally to select or deselect several people. Split equally, by weight, or by exact amounts. Tap a group to rename it; group amounts are calculated automatically. Drag bubbles to swap amounts or weights.
+- **Item-level splits.** Tap a name or press and hold, then swipe horizontally to select or deselect several people. Split equally, by weight, or by exact amounts. Tap a group to rename it; group amounts are calculated automatically. Drag bubbles to swap amounts or weights. When assigning exact amounts, drag a member’s amount back to the remaining balance to reassign it.
 - **Discounts and refunds.** Edit the discount or final price to recalculate the other. Allocate coupons in proportion to each person's spending on the same receipt, or enter individual discounts.
 - **Receipt review.** Watch items appear as recognition streams in. Review uncertain items in their original order. Jobs continue on the server after you leave the page and can be reopened from history.
 - **Shareable results.** Filter the breakdown by person and export a single 2160-pixel-wide PNG. Press and hold the image on mobile to save or share it, or right-click to save it on desktop.
@@ -33,6 +33,10 @@ docker run -d --name bill-spliter --restart unless-stopped -p 127.0.0.1:8769:876
 
 Open [http://127.0.0.1:8769](http://127.0.0.1:8769). Check startup logs with `docker logs -f bill-spliter`. If port 8769 is busy, use `-p 127.0.0.1:8770:8769` and open port 8770 instead.
 
+### Take the guided tour
+
+Open **周末野餐** (weekend picnic), marked **教程** at the bottom of the bill list. Tap a blank area to advance or try a highlighted control. Preview dialogs don’t save changes. Follow the gestures to practice pressing and swiping across names, swapping amounts and merging bubbles. The tour simulates recognition without a model key. Each tab has its own in-memory practice bill. Leaving the tour or refreshing resets it without touching the demo or real bills. The guide uses a [subset of Xiaolai](frontend/public/xiaolai-OFL.txt).
+
 ### Try the demo
 
 1. Open **海边露营计划** (seaside camping). The first item, **营地使用费** (campsite fee), is intentionally unassigned. Select all four people to split the discounted ¥100.00 into ¥25.00 each.
@@ -44,7 +48,7 @@ Open [http://127.0.0.1:8769](http://127.0.0.1:8769). Check startup logs with `do
 
 ## Local development
 
-Use Python 3.12, [uv](https://docs.astral.sh/uv/), and Node.js 22.12+ or 24. Processing large receipt images requires FFmpeg with MJPEG support, which is included in the Docker image.
+Use Python 3.12, [uv](https://docs.astral.sh/uv/), and Node.js 22.12+ or 24. The backend uses Pillow, included in the Python dependencies, for image processing.
 
 From the repository root:
 
@@ -74,7 +78,9 @@ For Docker, create the file first, then add this option before the image name in
 --mount "type=bind,source=${PWD}/config/recognition.toml,target=/app/config/recognition.toml,readonly"
 ```
 
-Recognition sends the selected images to your provider. Optional Excel review sends row numbers and the first six text columns, not the member columns or the workbook itself. For multi-image uploads, allow at least 33 MiB per request in your reverse proxy and disable response buffering for SSE and NDJSON.
+The browser downsizes large receipts one at a time (up to 1728 pixels on the long side and 1296 on the short side). Clicking **开始识别** uploads the batch for server validation and recognition by your configured provider. Small images are uploaded unchanged. If resizing fails or increases the file size, the server can process the original within the upload limits.
+
+Optional Excel review sends row numbers and the first six text columns, not the member columns or the workbook itself. For multi-image uploads, allow at least 33 MiB per request in your reverse proxy and disable response buffering for SSE and NDJSON.
 
 ## Drafts and storage
 

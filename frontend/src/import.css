@@ -136,7 +136,7 @@ dialog:has(> .receipt-viewer)::backdrop { background: #0c1525dc; backdrop-filter
 .review-actions .icon svg { width: 16px; height: 16px }
 .review-actions .review-confirmed { color: var(--success) }
 .review-actions .review-confirmed svg { width: 19px; height: 19px; stroke-width: 2.2 }
-.review-actions .review-confirmed.icon:hover { color: var(--success); background: var(--success-bg) }
+.review-actions .review-confirmed.icon:not(:disabled):hover { color: var(--success); background: var(--success-bg) }
 .import-footer.panel {
   order: 2; position: sticky; bottom: 12px; z-index: 3; display: grid; align-items: center; gap: 12px 16px;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2.7fr) auto; padding: 14px var(--inset); box-shadow: 0 -3px 20px #1927410d, var(--floating);

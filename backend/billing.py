@@ -9,7 +9,7 @@ MAX_CENTS = 9_999_999_999
 Member = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16)]
 MEMBER_LENGTH_ERROR = "成员姓名最多 12 个字符，汉字占 2 个"
 ReceiptName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=48)]
-DEFAULT_RECEIPT = "账目 1"
+DEFAULT_RECEIPT = "账单 1"
 Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
 Weight = Annotated[StrictInt, Field(ge=0, le=99999)]
 
@@ -111,7 +111,7 @@ class Part(Record):
 
 def allocate(part: Part, cents: int, members: list[str]) -> dict[str, int]:
     if part.mode == "spend":
-        raise ValueError("按消费分配的优惠券需要根据完整账目计算")
+        raise ValueError("按消费分配的优惠券需要根据完整账单计算")
     if len(set(members)) != len(members):
         raise ValueError("成员姓名不能重复")
     if part.shares.keys() - set(members) or part.locked.keys() - part.shares.keys():
@@ -212,11 +212,11 @@ class Project(People):
                 raise ValueError("条目标识重复")
             identities.add(item.uid)
         if len(names) != len(self.receipts):
-            raise ValueError("账目名称不能重复")
+            raise ValueError("账单名称不能重复")
         for item in self.items:
             names.setdefault(item.receipt or DEFAULT_RECEIPT)
         if len(names) > 2000:
-            raise ValueError("每张账单最多 2000 个账目")
+            raise ValueError("每个账本最多 2000 张账单")
         self.receipts = list(names)
         return self
 
