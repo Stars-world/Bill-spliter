@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { Plus, Settings, X } from 'lucide-react'
 import type { Project, SaveRoster } from './model'
+import { SelectableChips } from './SelectableChips'
 
 export function selectNumericInput({ target }: FocusEvent<HTMLElement>) {
   if (target instanceof HTMLInputElement && target.hasAttribute('inputmode')) target.select()
@@ -133,15 +134,15 @@ export function MemberPick({ names, selected, change, draft, disabled = [], fixe
           ? selected.filter(name => disabled.includes(name)) : [...new Set([...selected, ...choices])])}>
         {selected.length === choices.length ? '取消全选' : '全选'}</button>}
     </div>
-    {choices.length > 0 && <div className="chips">{choices.map(name => {
+    {choices.length > 0 && <SelectableChips fixed={fixed}>{choices.map(name => {
       const active = selected.includes(name)
       return <button type="button" key={name} data-tone={memberTone(name)} className="chip" aria-label={name}
         disabled={disabled.includes(name)} aria-pressed={active}
-        title={disabled.includes(name) ? '已有分配，请先移除该成员的分配' : fixed ? `移出常用成员：${name}` : name}
+        title={disabled.includes(name) ? '已有分配，请先移除该成员的分配' : fixed ? '移出常用成员：' + name : name}
         onClick={() => select(active ? selected.filter(person => person !== name) : [...selected, name])}>
         <ShortName name={name} peers={choices} />{fixed && <X />}
       </button>
-    })}</div>}
+    })}</SelectableChips>}
     <div className="flex">
       <input data-initial={fixed || undefined} placeholder="输入成员姓名" title="可粘贴多个姓名，用逗号、顿号或换行分隔" value={text}
         aria-invalid={!!draft.error} onChange={event => { setText(event.target.value); setSelectionError('') }}

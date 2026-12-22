@@ -25,7 +25,8 @@ export function newEntry(fields: Entry, { members, receipts }: Pick<Project, 'me
 export function withItems(project: Project, items: Item[]): Project {
   const receipts = [...new Set([...project.receipts, ...items.map(receiptName)])]
   if (receipts.length > 2000) throw new Error('每张账单最多 2000 个账目')
-  return { ...project, receipts, items, settled: false }
+  const identified = items.map(item => item.uid ? item : { ...item, uid: crypto.getRandomValues(new Uint32Array(4)).join('-') })
+  return { ...project, receipts, items: identified, settled: false }
 }
 
 export function insertItems(items: Item[], entries: Item[], remove?: number) {
@@ -44,17 +45,17 @@ function itemValues(item: Item, members: string[]) {
   return JSON.stringify([
     item.name, receiptName(item), item.note, item.adjustment, !!item.coupon, Number(item.price), Number(item.quantity),
     discount, rate && discount !== 0,
-    item.parts.map(part => [Number(part.quantity), part.note, part.mode, !!part.review, part.order ?? [],
+    item.parts.map(part => [Number(part.quantity), part.name ?? '', part.note, part.mode, !!part.review, part.order ?? [],
       members.map(name => [part.shares[name], Object.hasOwn(part.locked, name) ? Number(part.locked[name]) : null])]),
   ])
 }
 
-function sameProject(left: Project, right: Project) {
+export function sameProject(left: Project, right: Project) {
   return left.title === right.title && left.items.length === right.items.length &&
     JSON.stringify(left.members) === JSON.stringify(right.members) &&
     JSON.stringify(left.receipts) === JSON.stringify(right.receipts) &&
     left.items.every((item, index) => item === right.items[index] ||
-      itemValues(item, left.members) === itemValues(right.items[index], right.members))
+      (item.uid === right.items[index].uid && itemValues(item, left.members) === itemValues(right.items[index], right.members)))
 }
 
 export function changeProject(state: Editing, project: Project): Editing {
@@ -106,6 +107,19 @@ export function openDraft(saved: Bill): Editing {
         [name, note, pricing.quantity, pricing.price, pricing.discountText, pricing.paidText ?? '', ...selected]
           .some(value => typeof value !== 'string')) throw new Error()
     }
+    cached.project.items.forEach((item, index) => {
+      if (item.uid) return
+      const source = saved.project.items[index]
+      item.uid = source?.uid
+      if (source?.name !== item.name || source.parts.length !== item.parts.length) return
+      item.parts.forEach((part, position) => {
+        const previous = source.parts[position]
+        if (previous.name && previous.name === part.note && !previous.note) {
+          part.name = previous.name
+          part.note = ''
+        }
+      })
+    })
     return { ...changeProject(state, cached.project), entry }
   } catch {
     clearDraft(saved.id, saved.version)

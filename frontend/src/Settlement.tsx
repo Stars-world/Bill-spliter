@@ -1,8 +1,8 @@
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useCallback, useMemo, useState, type CSSProperties } from 'react'
 import { ArrowLeft, Download, Eye, EyeOff, ReceiptText } from 'lucide-react'
 import { memberTheme, type ExportReport } from './exportPng'
 import { ExportPreview } from './ExportPreview'
-import { go, reportFor, visibleReport, yuan, type Bill, type Notify } from './model'
+import { go, reportFor, visibleReport, yuan, type Bill } from './model'
 import { ShortName } from './ui'
 import './settlement.css'
 
@@ -34,11 +34,20 @@ export function Details({ member, peers }: { member: ExportReport['members'][num
   </section>
 }
 
-export function Settlement({ bill, notify }: { bill: Bill; notify: Notify }) {
+export function Settlement({ bill, onUpdated }: { bill: Bill; onUpdated: (bill: Bill) => void }) {
   const report = useMemo(() => reportFor(bill), [bill])
   const [hidden, setHidden] = useState<Set<string>>(() => new Set())
   const visible = useMemo(() => visibleReport(report, hidden), [report, hidden])
   const [preview, setPreview] = useState<ExportReport>()
+  const refreshBill = useCallback((latest: Bill) => {
+    setPreview(undefined)
+    setHidden(previous => {
+      if (!previous.size) return previous
+      const selected = new Set(bill.project.members.filter(name => !previous.has(name)))
+      return new Set(latest.project.members.filter(name => !selected.has(name)))
+    })
+    onUpdated(latest)
+  }, [bill, onUpdated])
   function toggleMember(name: string) {
     setHidden(previous => {
       const next = new Set(previous)
@@ -75,6 +84,6 @@ export function Settlement({ bill, notify }: { bill: Bill; notify: Notify }) {
     {visible.members.map(member => <div key={member.name} id={`member-${member.index}`} className="panel receipt-member" style={memberStyle(member.index)}>
       <Details member={member} peers={bill.project.members} />
     </div>)}
-    {preview && <ExportPreview report={preview} close={() => setPreview(undefined)} notify={notify} />}
+    {preview && <ExportPreview source={bill} report={preview} close={() => setPreview(undefined)} onUpdated={refreshBill} />}
   </main>
 }

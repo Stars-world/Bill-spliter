@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import sqlite3
@@ -5,17 +6,19 @@ from collections import Counter
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime
 from pathlib import Path
+from time import monotonic
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ROOT, recognition_jobs
+from . import ROOT, collaboration, recognition_jobs
 from .billing import MEMBER_LENGTH_ERROR, Part, People, Pricing, Project, allocate, calculate, member_name_too_long, quantity_value
 from .recognition_api import request_guard, router as recognition_router
-from .sample import example_project
+from .sample import example_project, restore_demo_group_names
 
 DATABASE = Path(os.environ.get("BILL_DB", ROOT / "data" / "bills.sqlite3"))
 STATIC_DIR = ROOT / "frontend" / "dist"
@@ -44,6 +47,7 @@ def insert_project(connection, project, summary, updated, demo=False):
 
 @asynccontextmanager
 async def lifespan(app):
+    collaboration.rooms.clear()
     DATABASE.parent.mkdir(exist_ok=True, parents=True)
     with db() as connection:
         connection.executescript("""
@@ -175,6 +179,15 @@ def create(project: Project):
     return {"id": identity}
 
 
+@app.get("/api/projects/{identity}/version")
+def project_version(identity: str):
+    with db() as connection:
+        row = connection.execute("SELECT id, version, updated FROM projects WHERE id=?", (identity,)).fetchone()
+    if not row:
+        raise HTTPException(404, "账单不存在或已被删除")
+    return dict(row)
+
+
 @app.get("/api/projects/{identity}")
 def read(identity: str):
     with db() as connection:
@@ -182,12 +195,114 @@ def read(identity: str):
     if not row:
         raise HTTPException(404, "账单不存在或已被删除")
     project = Project.model_validate_json(row["document"])
+    if row["demo"] or (project.title == "海边露营计划" and '"uid":' not in row["document"]):
+        restore_demo_group_names(project)
     return {"id": identity, "version": row["version"], "updated": row["updated"],
             "project": project, "result": calculate(project)}
 
 
+def open_room(identity: str, client: str):
+    with collaboration.lock:
+        collaboration.expire()
+        room = collaboration.rooms.get(identity)
+        if not room:
+            bill = read(identity)
+            room = collaboration.Room(bill['version'], bill['project'], bill['updated'])
+            collaboration.rooms[identity] = room
+        room.clients[client] = monotonic()
+        return room
+
+
+def active_room(identity: str, client: str):
+    room = collaboration.rooms.get(identity)
+    if not room or client not in room.clients:
+        raise HTTPException(409, "请重新连接共享草稿")
+    room.clients[client] = monotonic()
+    return room
+
+
+@app.get("/api/projects/{identity}/draft")
+async def shared_draft(identity: str, request: Request, client: str = Query(min_length=1, max_length=64),
+                       version: int = 0, since: str = ""):
+    if since:
+        with collaboration.lock:
+            room = active_room(identity, client)
+    else:
+        room = await run_in_threadpool(open_room, identity, client)
+    for attempt in range(60):
+        if since != room.revision or collaboration.rooms.get(identity) is not room:
+            break
+        if attempt % 5 == 0 and await request.is_disconnected():
+            return {"unchanged": True}
+        await asyncio.sleep(0.18)
+    with collaboration.lock:
+        room = active_room(identity, client)
+        return room.snapshot(version) if since != room.revision else {"unchanged": True}
+
+
+@app.put("/api/projects/{identity}/draft")
+def publish(identity: str, client: str, version: int, edits: list[collaboration.Edit]):
+    with collaboration.lock:
+        room = active_room(identity, client)
+        room.publish(edits)
+        return room.snapshot(version)
+
+
+@app.delete("/api/projects/{identity}/draft")
+def disconnect(identity: str, client: str):
+    with collaboration.lock:
+        room = collaboration.rooms.get(identity)
+        if room:
+            room.clients.pop(client, None)
+            collaboration.expire()
+    return {"closed": True}
+
+
+@app.post("/api/projects/{identity}/draft/save")
+def commit_draft(identity: str, client: str, entry: collaboration.Edit | None = None):
+    with collaboration.lock:
+        room = active_room(identity, client)
+        stamps = room.stamps.copy()
+        project = collaboration.merge(room.current, entry, stamps, room.renamed.copy()) if entry else room.current
+        if project == room.saved:
+            return read(identity)
+        saved = write_project(identity, project, room.version)
+        room.saved = room.current = project
+        room.stamps = stamps
+        room.version = saved['version']
+        room.updated = saved['updated']
+        room.revision = uuid4().hex
+        return saved
+
+
 @app.put("/api/projects/{identity}")
 def update(identity: str, project: Project, version: int):
+    with collaboration.lock:
+        collaboration.expire()
+        room = collaboration.rooms.get(identity)
+        if room and room.current != room.saved:
+            original = {item.uid: item for item in room.saved.items}
+            changed = any(original.get(item.uid, item) != item for item in project.items)
+            if changed or project.title != room.saved.title or not original.keys() <= {item.uid for item in project.items}:
+                raise HTTPException(409, "账单有未保存的协作修改，请先保存共享草稿")
+            extra = [item for item in project.items if item.uid not in original]
+            people = [person for person in project.members if person not in room.saved.members]
+            receipts = [name for name in project.receipts if name not in room.saved.receipts]
+            combined = Project(title=room.current.title, items=[*room.current.items, *extra],
+                               members=list(dict.fromkeys([*room.current.members, *people])),
+                               receipts=list(dict.fromkeys([*room.current.receipts, *receipts])))
+            calculate(combined)
+        else:
+            combined = project
+        saved = write_project(identity, project, version)
+        if room:
+            room.saved, room.current = project, combined
+            room.version, room.updated = saved['version'], saved['updated']
+            room.revision = uuid4().hex
+        return saved
+
+
+def write_project(identity: str, project: Project, version: int):
     result = calculate(project)
     now = datetime.now().astimezone().isoformat()
     with db() as connection:
@@ -206,20 +321,24 @@ def update(identity: str, project: Project, version: int):
 
 @app.delete("/api/projects/{identity}")
 def remove(identity: str, version: int):
-    with db() as connection:
+    with collaboration.lock, db() as connection:
         connection.execute("BEGIN IMMEDIATE")
         recognition_jobs.check_idle(connection, identity)
         check_version(connection.execute("DELETE FROM projects WHERE id=? AND version=?", (identity, version)))
+        collaboration.rooms.pop(identity, None)
     return {"deleted": identity}
 
 
 @app.delete("/api/examples")
 def clear_examples():
-    with db() as connection:
+    with collaboration.lock, db() as connection:
         connection.execute("BEGIN IMMEDIATE")
-        for row in connection.execute("SELECT id FROM projects WHERE demo=1"):
+        examples = connection.execute("SELECT id FROM projects WHERE demo=1").fetchall()
+        for row in examples:
             recognition_jobs.check_idle(connection, row["id"])
         connection.execute("DELETE FROM projects WHERE demo=1")
+        for row in examples:
+            collaboration.rooms.pop(row["id"], None)
     return {"deleted": True}
 
 

@@ -4,9 +4,10 @@ export type Shares = Record<string, number>
 export type Mode = 'equal' | 'ratio' | 'manual' | 'spend'
 export type Part = {
   quantity: string; note: string; shares: Shares; mode: Mode; locked: Record<string, string>
-  order?: string[]; review?: boolean
+  name?: string; order?: string[]; review?: boolean
 }
 export type Item = {
+  uid?: string
   name: string; price: string; quantity: string; discount: string; receipt?: string
   adjustment: boolean; coupon?: boolean; note: string; parts: Part[]
 }
@@ -39,9 +40,12 @@ export const modeLabel = { equal: '均分', ratio: '比例', manual: '自定义'
 export const couponModes = ['spend', 'manual'] as const
 export const percentage = (amount: number, total: number) => `${Number((amount * 100 / total).toFixed(2))}%`
 export const getValue = <Value,>(record: Record<string, Value>, key: string) => Object.hasOwn(record, key) ? record[key] : undefined
+export const defaultGroupName = (index: number) => `第 ${index + 1} 组`
+export const groupName = (part: Part, index: number) => part.name || defaultGroupName(index)
 export function partName(item: Item, index: number) {
   if (item.coupon && item.name !== '优惠券') return `优惠券 · ${item.name}`
-  return item.parts.length > 1 ? `${item.name} · ${index + 1} 组 × ${item.parts[index].quantity}` : item.name
+  const part = item.parts[index]
+  return item.parts.length > 1 ? `${item.name} · ${groupName(part, index)} × ${part.quantity}` : item.name
 }
 
 function allocationFraction(part: Part, row: PartResult, name: string) {
@@ -97,7 +101,7 @@ export async function api<Output>(path: string, method = 'GET', body?: unknown, 
     body: file || form ? body : JSON.stringify(body),
   })
   const result = await response.json().catch(() => null)
-  if (!response.ok || !result) throw new Error(result?.detail || '连接失败，请重试')
+  if (!response.ok || !result) throw Object.assign(new Error(result?.detail || '连接失败，请重试'), { status: response.status })
   return result
 }
 

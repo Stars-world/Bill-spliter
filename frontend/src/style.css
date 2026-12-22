@@ -267,7 +267,7 @@ main { padding-bottom: 64px }
 .quantity { justify-self: start; min-width: 36px; padding: 2px 7px; border-radius: 5px; background: #5267850b; color: #5a687c }
 .quantity:hover { background: #52678519; color: var(--ink) }
 .amount { font-size: 16px; font-weight: 650; text-align: right; line-height: 1.45; min-height: 36px }
-.name-button:hover, .unit-price:hover, .amount:hover { color: var(--accent-text) }
+.name-button:hover, .unit-price:hover, button.amount:hover { color: var(--accent-text) }
 .price-value { white-space: nowrap }
 .tag { display: inline-block; margin-right: 5px; background: #f3edff; color: #7050b6; border-color: transparent }
 .note { font-size: var(--sm); color: var(--muted); margin-top: 4px; overflow-wrap: anywhere; font-weight: 400; white-space: pre-line }
@@ -280,7 +280,17 @@ main { padding-bottom: 64px }
 .chips .chip.automatic { cursor: default; border-color: transparent; padding: 3px 8px; gap: 5px; font-size: 12px; border-radius: 20px }
 .chip[data-preview=true] { border-color: var(--tone); box-shadow: 0 0 0 2px var(--edge) }
 .chip svg { width: 13px; height: 13px; stroke-width: 2.5 }
-button.chip:not(:disabled):hover { border-color: var(--tone); color: var(--tone) }
+.selectable-chips button:enabled { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none }
+.chip[aria-pressed=false] { color: #788493; background: #edf0f4; border-color: transparent; box-shadow: none }
+@media (hover: hover) and (pointer: fine) {
+  button.chip[aria-pressed=true]:enabled:hover { border-color: var(--tone) }
+  button.chip[aria-pressed=false]:enabled:hover { background: #e6ebf0 }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button.chip { transition: background-color .15s, border-color .15s, color .15s }
+  .selectable-chips button:enabled:active { animation: chip-ready .18s ease-out .5s }
+}
+@keyframes chip-ready { 50% { transform: scale(1.07) } }
 button.chip:not(:disabled):active { filter: brightness(.94) }
 .chip:disabled { opacity: .8 }
 .method {
@@ -319,8 +329,9 @@ button.chip:not(:disabled):active { filter: brightness(.94) }
   border-bottom: var(--branch-line); border-bottom-left-radius: 7px;
 }
 .split-child:not(:last-child)::after { top: calc(var(--branch-y) - 7px); bottom: 0 }
-.child-label { font-weight: 600; overflow-wrap: anywhere }
-.split-child .amount { font-size: 15px; font-weight: 550 }
+.child-label { min-height: 30px; text-align: left; font-weight: 600; overflow-wrap: anywhere }
+.child-label:not(:disabled):hover { color: var(--blue) }
+.split-child .amount { display: grid; align-content: center; font-size: 15px; font-weight: 550 }
 .item-row.related { background: #edf5ff; box-shadow: inset 3px 0 #83a7df }
 .item-row.needs-review { background: #fff6f5; box-shadow: inset 3px 0 var(--danger) }
 .method.invalid, .method.invalid .mode, .method.invalid .combination { color: var(--danger) }
@@ -380,8 +391,9 @@ button.chip:not(:disabled):active { filter: brightness(.94) }
 .split-groups { border: 1px solid var(--line); border-radius: var(--control-radius); max-height: 43dvh; overflow-y: auto; scrollbar-width: thin }
 .split-line { padding: 9px 12px; color: var(--secondary); font-size: var(--body); gap: 10px }
 .split-line:nth-child(even) { background: var(--stripe) }
-.split-line input:not([type=checkbox]) { max-width: 116px; padding: 7px 9px; text-align: right; color: var(--ink) }
-.split-line span { flex: 0 0 78px }
+.split-line input:not([type=checkbox]) { min-width: 0; padding: 7px 9px; color: var(--ink) }
+.split-line .split-name { flex: 1 }
+.split-line .split-size { flex: 0 0 clamp(50px, 16vw, 82px); text-align: right }
 .split-line strong { flex: none; margin-left: auto; white-space: nowrap; color: var(--ink) }
 .split-groups > .link { margin: 10px auto }
 .split-total { font-size: var(--body); color: var(--success); flex-wrap: wrap }
@@ -643,7 +655,6 @@ td:first-child, th:first-child { text-align: left }
   .actions .btn { min-width: 62px; padding-inline: 11px }
   .actions .link, .actions .remove-item { font-size: 13px; gap: 4px }
   .split-line { font-size: var(--sm); gap: 6px; padding-inline: 8px }
-  .split-line span { flex-basis: 62px }
   .split-line input:not([type=checkbox]) { font-size: var(--sm); padding-inline: 5px }
   .split-line .icon { width: 26px }
   .segments button { font-size: 13px; padding: 7px 3px }
@@ -674,7 +685,6 @@ td:first-child, th:first-child { text-align: left }
   .add-line { font-size: 12px; gap: 3px }
   .dialog-body { padding-inline: 11px }
   .split-line { padding-inline: 5px; gap: 4px }
-  .split-line span { flex-basis: 51px }
   .actions { padding-inline: 11px; gap: 4px }
   .actions .btn { min-width: 55px; padding-inline: 8px }
   .actions .link, .split-total, .split-total .link { font-size: 12px }

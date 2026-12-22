@@ -1,21 +1,22 @@
 import { useRef, useState } from 'react'
 import { newEntry, type Entry } from './billDraft'
 import { Plus, TicketPercent, Trash2, X } from 'lucide-react'
-import { emptyPart, modeLabel, receiptName, yuan, type Item, type Part, type Shares } from './model'
+import { defaultGroupName, emptyPart, modeLabel, receiptName, yuan, type Item, type Part, type Shares } from './model'
 import type { WorkbookPreview } from './recognition'
 import { Actions, memberTone, Modal, ShortName } from './ui'
 import { apportion, decimalInput, initialPrice, pricePreview, repricedParts } from './pricing'
 import { PriceFields, PriceInput } from './PriceFields'
+import { SelectableChips } from './SelectableChips'
 
 export function MemberButtons({ members, shares, amounts, toggle, disabled, highlight }: {
   members: string[]; shares: Shares; amounts?: Shares; toggle: (name: string) => void; disabled?: boolean; highlight?: string
 }) {
-  return <div className="chips">{members.map(name => {
+  return <SelectableChips>{members.map(name => {
     const active = Object.hasOwn(shares, name)
     return <button type="button" className="chip" key={name} aria-label={name} disabled={disabled} data-tone={memberTone(name)} aria-pressed={active}
       title={active && amounts && Object.hasOwn(amounts, name) ? `${name} ${yuan(amounts[name])}` : name}
       data-preview={active && highlight === name || undefined} onClick={() => toggle(name)}><ShortName name={name} peers={members} /></button>
-  })}</div>
+  })}</SelectableChips>
 }
 
 type ItemFormProps = {
@@ -119,19 +120,20 @@ export function SplitForm({ item, amount, available, submit, close, busy }: {
 }) {
   const quantity = Number(item.quantity)
   const maxGroups = Math.min(available, quantity)
-  const [groups, setGroups] = useState(() => [String(Math.floor(quantity / 2)), String(Math.ceil(quantity / 2))])
+  const [groups, setGroups] = useState(() => [Math.floor(quantity / 2), Math.ceil(quantity / 2)]
+    .map(size => ({ size: String(size), name: '' })))
   const groupList = useRef<HTMLDivElement>(null)
-  const units = groups.map(Number)
+  const units = groups.map(group => Number(group.size))
   const used = units.reduce((sum, value) => sum + value, 0)
   const validSize = (value: string) => /^\d+$/.test(value) && Number(value) > 0
-  const validSizes = groups.every(validSize)
+  const validSizes = groups.every(group => validSize(group.size))
   const valid = validSizes && used === quantity && groups.length >= 2 && groups.length <= maxGroups
   const amounts = valid ? apportion(amount, units) : []
-  function balance(next: string[], target: number) {
+  function balance(next: typeof groups, target: number) {
     const fixed = next.filter((_, position) => position !== target)
-    if (fixed.every(validSize)) {
-      const remaining = quantity - fixed.reduce((sum, size) => sum + Number(size), 0)
-      next[target] = String(Math.max(1, remaining))
+    if (fixed.every(group => validSize(group.size))) {
+      const remaining = quantity - fixed.reduce((sum, group) => sum + Number(group.size), 0)
+      next[target] = { ...next[target], size: String(Math.max(1, remaining)) }
     }
     setGroups(next)
   }
@@ -140,10 +142,10 @@ export function SplitForm({ item, amount, available, submit, close, busy }: {
     balance(next, next.length - 1)
   }
   function add() {
-    const next = [...groups, '1']
+    const next = [...groups, { size: '1', name: '' }]
     let source = groups.length - 1
     while (source > 0 && units[source] === 1) source--
-    next[source] = String(units[source] - 1)
+    next[source] = { ...next[source], size: String(units[source] - 1) }
     setGroups(next)
     requestAnimationFrame(() => {
       const list = groupList.current
@@ -152,20 +154,24 @@ export function SplitForm({ item, amount, available, submit, close, busy }: {
   }
   function edit(index: number, value: string) {
     const next = [...groups]
-    next[index] = value
+    next[index] = { ...next[index], size: value }
     const last = next.length - 1
     balance(next, index === last ? last - 1 : last)
   }
   return <Modal title="拆分条目" close={close}>
     <form onSubmit={event => {
       event.preventDefault()
-      if (valid && !busy) submit(units.map(size => ({ ...emptyPart(String(size)), note: item.parts[0].note })))
+      if (valid && !busy) submit(units.map((size, index) => ({
+        ...emptyPart(String(size)), name: groups[index].name.trim(), note: item.parts[0].note,
+      })))
     }}>
       <div className="dialog-body">
         <strong>{item.name} × {quantity}</strong>
         <div className="split-groups" ref={groupList}>
-          {groups.map((size, index) => <div key={index} className="flex split-line">
-            <span>第 {index + 1} 组</span><input aria-label={`第 ${index + 1} 组数量`} inputMode="numeric" required value={size} maxLength={4} aria-invalid={!validSize(size)}
+          {groups.map(({ size, name }, index) => <div key={index} className="flex split-line">
+            <input className="split-name" aria-label={defaultGroupName(index) + '名称'} placeholder={defaultGroupName(index)} value={name} maxLength={48}
+              onChange={event => setGroups(groups.map((group, position) => position === index ? { ...group, name: event.target.value } : group))} />
+            <input className="split-size" aria-label={defaultGroupName(index) + '数量'} inputMode="numeric" required value={size} maxLength={4} aria-invalid={!validSize(size)}
               onChange={event => edit(index, event.target.value)} />件
             <strong>{valid ? yuan(amounts[index]) : '—'}</strong>
             <button type="button" className="icon" disabled={groups.length <= 2} title="移除此组" onClick={() => remove(index)}><X /></button>

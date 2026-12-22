@@ -1,0 +1,20 @@
+name: bill-spliter
+services:
+  bill-spliter:
+    image: ghcr.io/stars-world/bill-spliter:latest
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+    ports:
+      - "8769:8769"
+    volumes:
+      - type: bind
+        source: /mnt/user/Docker/Bill-spliter/config
+        target: /app/config
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /mnt/user/Docker/Bill-spliter/data
+        target: /app/data
+        bind:
+          create_host_path: false

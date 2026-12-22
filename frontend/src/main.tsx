@@ -6,6 +6,7 @@ import { api, go, yuan, type Bill, type HomeData, type Notify, type Project, typ
 import { Confirm, Faces, Modal, ProjectModal, Roster } from './ui'
 import { cacheDraft, changeProject, clearDraft, insertItems, modified as hasChanges, newEntry, openDraft, withItems, type Editing, type Entry, type Save } from './billDraft'
 import { useBillNavigation } from './useBillNavigation'
+import { useBillSync } from './useBillSync'
 import { Editor } from './Editor'
 import { Settlement } from './Settlement'
 import './style.css'
@@ -108,8 +109,14 @@ function App() {
   const [id, section, jobId] = route.replace(/^#\/?/, '').split('/')
   const current = editing?.bill.id === id ? editing?.bill : undefined
   const importing = section === 'import'
-  const settle = section === 'settlement' && current && !current.result.pending && current.project.items.length > 0
+  const settle = section === 'settlement' && current && !dirty && !current.result.pending && current.project.items.length > 0
+  const refreshSettlement = useCallback((bill: Bill) => {
+    setEditing({ saved: bill, bill })
+    requestAnimationFrame(() => notify(bill.result.pending || !bill.project.items.length
+      ? '账单已更新，请先完成分配' : '账单已更新，请核对结果清单后重新导出'))
+  }, [notify])
   const editorPage = !section && !!id
+  const { session, offline } = useBillSync(editorPage ? current?.id : undefined, editorKey, editing, updateDraft, notify)
   const refresh = () => setRevision(value => value + 1)
   useEffect(() => {
     const root = document.documentElement
@@ -137,7 +144,9 @@ function App() {
     if (id) window.scrollTo(0, 0)
   }, [id, section, jobId])
   useEffect(() => {
-    const resume = (event: PageTransitionEvent) => { if (event.persisted) refresh() }
+    const resume = (event: PageTransitionEvent) => {
+      if (event.persisted) { setEditorKey(value => value + 1); refresh() }
+    }
     window.addEventListener('pageshow', resume)
     return () => window.removeEventListener('pageshow', resume)
   }, [])
@@ -206,6 +215,7 @@ function App() {
   }
   function updateDraft(next: Editing) {
     editSequence.current++
+    if (editing && editing.saved.version < next.saved.version) clearDraft(next.saved.id, editing.saved.version)
     setEditing(next)
     try {
       cacheDraft(next)
@@ -223,7 +233,9 @@ function App() {
     editSequence.current++
     saving.current = true; setBusy(true)
     try {
-      const saved = await api<Bill>(`projects/${id}?version=${editing.saved.version}`, 'PUT', { ...project, settled: false })
+      const saved = importing
+        ? await api<Bill>(`projects/${id}?version=${editing.saved.version}`, 'PUT', { ...project, settled: false })
+        : await session.current!.commit(project)
       clearDraft(id, editing.saved.version)
       setEditing({ saved, bill: saved })
       setCacheFailed(false)
@@ -236,6 +248,7 @@ function App() {
       if (importing) return await persist(withItems(project, project.items))
       const next = changeProject(editing, project)
       if (draft) next.entry = draft.entry
+      session.current?.change(editing.bill.project, next.bill.project)
       updateDraft(next)
       return next.bill
     } catch (error) { notify((error as Error).message) }
@@ -266,8 +279,9 @@ function App() {
       setCacheFailed(false)
       setEditing({ bill: target, saved: target })
     }
-    if (!destination.hash.startsWith('#/' + id + '/import')) setEditorKey(value => value + 1)
+    session.current?.leave()
     if (destination.hash === '#/' + id + '/settlement' && (target.result.pending || !target.project.items.length)) {
+      setEditorKey(value => value + 1)
       cancel()
       notify('账单尚未完成分配，暂时无法查看结果清单')
       return
@@ -284,13 +298,15 @@ function App() {
       <a className="brand" href="#/" onClick={homeLink}><img alt="爱拼拼" src="/brand.svg" width="1668" height="486" /></a>
       {current && !section && <a className="back" href="#/" onClick={homeLink}><ArrowLeft />全部账单</a>}
       <span className="spacer" />
-      {dirty && <span className={'draft-status' + (cacheFailed ? ' red' : '')} role="status">{cacheFailed ? '未缓存' : '未保存'}</span>}
+      {(dirty || offline) && <span className={'draft-status' + (cacheFailed || offline ? ' red' : '')} role="status">
+        {cacheFailed ? '未缓存' : offline ? '同步中断' : '未保存'}
+      </span>}
       {home && <Roster roster={home.members} saveRoster={saveRoster} />}
     </div></header>
     {failure ? <div className="empty"><CircleAlert />{failure}<a href="#/" className="btn" onClick={refresh}>返回首页</a></div>
       : !home || (id && !current) ? <div role="status" className="empty"><LoaderCircle className="spinner" />加载中…</div>
       : !current ? <Home data={home} refresh={refresh} notify={notify} saveRoster={saveRoster} active={activeJobs} />
-      : settle ? <Settlement bill={current} notify={notify} />
+      : settle ? <Settlement bill={current} onUpdated={refreshSettlement} />
       : <Editor key={editorKey} bill={current} importing={importing} jobId={jobId} recognizing={activeJobs.includes(id)} roster={home.members} busy={busy}
           save={save} notify={notify} saveRoster={saveRoster} navigate={navigate} entry={editing?.entry} changeEntry={changeEntry} />}
     {destination && <Modal title="有未保存的修改" close={stay}>

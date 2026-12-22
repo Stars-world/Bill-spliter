@@ -10,39 +10,38 @@ import { returnFromImport } from './useBillNavigation'
 import { ItemTitle, usePreview } from './Preview'
 import { Actions, Confirm, Faces, memberTone, Modal, ProjectModal, selectNumericInput, ShortName } from './ui'
 import { memberTheme } from './exportPng'
-import { emptyPart, isPending, modeLabel, money, partName, percentage, receiptName, sum, yuan,
+import { emptyPart, groupName, isPending, modeLabel, money, partName, percentage, receiptName, sum, yuan,
   type Bill, type Item, type Notify, type Project, type SaveRoster, type Shares } from './model'
 import { combineParts, grossCents, reviewMessage } from './pricing'
 
-type Dialog = 'setup' | 'rename-project' | 'add-receipt' | 'rename-receipt' | 'remove-receipt' | 'edit' | 'allocate' | 'split' | 'cart' | 'coupon'
+type Dialog = 'setup' | 'rename-project' | 'add-receipt' | 'rename-receipt' | 'remove-receipt' | 'edit' | 'allocate' | 'split' | 'rename-group' | 'cart' | 'coupon'
 type Props = {
   bill: Bill; importing: boolean; jobId?: string; recognizing: boolean; roster: string[]; busy: boolean; save: Save; notify: Notify; saveRoster: SaveRoster
   navigate: (path: string) => void; entry?: Entry; changeEntry: (entry?: Entry) => void
 }
 const pageSize = 40
 
-function receiptRows({ receipts, items }: Project, pendingRows?: number[]) {
+function receiptRows({ receipts, items }: Project, pendingRows?: Set<string | undefined>) {
   const grouped = new Map<string, number[]>(receipts.map(name => [name, []]))
-  const filter = pendingRows && new Set(pendingRows)
   items.forEach((item, index) => {
-    if (filter && !filter.has(index)) return
+    if (pendingRows && !pendingRows.has(item.uid)) return
     const name = receiptName(item)
     if (!grouped.has(name)) grouped.set(name, [])
     grouped.get(name)!.push(index)
   })
   const rows: { receipt: string; index?: number }[] = []
   for (const [receipt, indices] of grouped) {
-    if (!filter && !indices.length) rows.push({ receipt })
+    if (!pendingRows && !indices.length) rows.push({ receipt })
     for (const index of indices) rows.push({ receipt, index })
   }
   return rows
 }
 
-function NameForm({ original, receipts, close, busy, submit }: {
-  original?: string; receipts?: string[]; close: () => void; busy: boolean; submit: (name: string) => void
+function NameForm({ original, receipts, group, close, busy, submit }: {
+  original?: string; receipts?: string[]; group?: boolean; close: () => void; busy: boolean; submit: (name: string) => void
 }) {
   const creating = original === undefined
-  const label = receipts ? '账单' : '账本'
+  const label = group ? '分组' : receipts ? '账单' : '账本'
   const [name, setName] = useState(() => {
     if (original !== undefined || !receipts) return original ?? ''
     let number = receipts.length + 1
@@ -106,7 +105,7 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
   const [adding, setAdding] = useState(!!entry)
   const [target, setTarget] = useState(0)
   const [partIndex, setPartIndex] = useState(0)
-  const [pendingRows, setPendingRows] = useState<number[]>()
+  const [pendingRows, setPendingRows] = useState<Set<string | undefined>>()
   const headingRef = useRef<HTMLDivElement>(null)
   const filterLabel = pendingRows ? '显示全部' : `待分配 ${result.pending}`
   useLayoutEffect(() => {
@@ -227,6 +226,7 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     })
   }
   function replace(item: Item) {
+    item = { ...item, uid: items[target].uid }
     if (receiptName(item) !== receiptName(items[target])) return insert([item], members, target)
     return commit(items.map((entry, index) => index === target ? item : entry))
   }
@@ -375,9 +375,12 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
       const mode = Object.keys(part.locked).length ? 'manual' : part.mode
       const allocate = () => item.coupon || Object.keys(part.shares).length ? open('allocate', index, position) : notify('请先选择参与分配的成员')
       return <div key={id} id={id} tabIndex={-1} className={`item-grid item-row${grouped ? ' split-child' : ''}${related ? ' related' : ''}${part.review ? ' needs-review' : ''}`}>
-        {grouped ? <><div className="description"><span className="child-label">第 {position + 1} 组 × {part.quantity}</span>
+        {grouped ? <><div className="description">
+          <button className="child-label" title="重命名分组" disabled={saving} onClick={() => open('rename-group', index, position)}>
+            {groupName(part, position)} × {part.quantity}
+          </button>
           {part.note && <div className="note">{part.note}</div>}</div>
-          <button className="amount" title="编辑条目总金额" disabled={saving} onClick={edit}>{yuan(resultPart.amount)}</button></> : <>{description}{amount}</>}
+          <span className="amount">{yuan(resultPart.amount)}</span></> : <>{description}{amount}</>}
         <div className="assignment">
           <div className="assign-cell">
             {!members.length ? addMembers : spend ? <div className="chips">
@@ -432,7 +435,7 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
       </div>
       <div className="tools">
         {(!!result.pending || pendingRows) && <button className={'filter' + (pendingRows ? ' on' : '')} aria-label={filterLabel} title={filterLabel} onClick={() => {
-          setPendingRows(pendingRows ? undefined : items.map((_, index) => index).filter(pending))
+          setPendingRows(pendingRows ? undefined : new Set(items.filter((_, index) => pending(index)).map(item => item.uid)))
           setPage(0)
         }}>
           {pendingRows ? <><X /><span>显示全部</span></> : <><ListFilter /><span>待分配</span>{result.pending}</>}</button>}
@@ -481,6 +484,9 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     {dialog === 'rename-project' && <NameForm original={project.title} busy={saving} close={close} submit={renameProject} />}
     {dialog === 'add-receipt' && <NameForm receipts={receipts} busy={saving} close={close} submit={addReceipt} />}
     {dialog === 'rename-receipt' && <NameForm original={receipts[target]} receipts={receipts} busy={saving} close={close} submit={renameReceipt} />}
+    {dialog === 'rename-group' && current?.parts[partIndex] && current.parts.length > 1 && <NameForm group
+      original={groupName(current.parts[partIndex], partIndex)} busy={saving} close={close}
+      submit={name => replace({ ...current, parts: current.parts.map((part, position) => position === partIndex ? { ...part, name } : part) })} />}
     {dialog === 'remove-receipt' && <Confirm close={close} title="删除账目" ok="确认删除" confirm={removeReceipt}>
       确认删除「{receipts[target]}」{subtotals.has(receipts[target]) && <>及其中的全部 {items.filter(item => receiptName(item) === receipts[target]).length} 个条目</>}？
     </Confirm>}
@@ -493,7 +499,7 @@ export function Editor({ bill, importing, jobId, recognizing, roster, busy, save
     {dialog === 'allocate' && current?.parts[partIndex] && <Allocation name={partName(current, partIndex)} part={current.parts[partIndex]} busy={saving}
       members={members}
       result={result.rows[target].parts[partIndex]} close={close}
-      submit={next => replace({ ...current, parts: current.parts.map((part, position) => position === partIndex ? next : part) })} />}
+      submit={next => replace({ ...current, parts: current.parts.map((part, position) => position === partIndex ? { ...next, name: part.name } : part) })} />}
     {dialog === 'cart' && <Modal title="分配汇总" close={() => { preview.hide(); close() }}><div className="cart mobile-sheet">{cart('dialog')}</div></Modal>}
     {preview.render()}
     {undo?.applied === bill && !dialog && <div role="status" className="toast undo-toast">{undo.label}

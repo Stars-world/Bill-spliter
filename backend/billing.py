@@ -92,6 +92,7 @@ class Pricing(Record):
 
 class Part(Record):
     quantity: str
+    name: str = Field(default="", max_length=48)
     shares: dict[Member, Weight] = Field(default_factory=dict, max_length=32)
     note: Note = ""
     mode: Literal["equal", "ratio", "manual", "spend"] = "equal"
@@ -146,6 +147,7 @@ def allocate(part: Part, cents: int, members: list[str]) -> dict[str, int]:
 
 
 class Item(Pricing):
+    uid: str = Field(default="", max_length=64, pattern="^[A-Za-z0-9_-]*$")
     name: str = Field(min_length=1, max_length=80)
     receipt: str = Field(default="", max_length=48)
     note: Note = ""
@@ -202,6 +204,13 @@ class Project(People):
     @model_validator(mode="after")
     def collect_receipts(self):
         names = dict.fromkeys(self.receipts)
+        identities = set()
+        for index, item in enumerate(self.items):
+            if not item.uid:
+                item.uid = f"row-{index}"
+            if item.uid in identities:
+                raise ValueError("条目标识重复")
+            identities.add(item.uid)
         if len(names) != len(self.receipts):
             raise ValueError("账目名称不能重复")
         for item in self.items:

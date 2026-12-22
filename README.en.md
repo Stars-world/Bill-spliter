@@ -4,17 +4,18 @@
 
 **爱拼拼** is a self-hosted app for splitting shared expenses. On a camping trip, four friends can split the campsite equally, pay for kayaks by the hour, share tents in pairs, and apply a grocery coupon only to the grocery receipt. Each person gets an itemized breakdown of what they owe.
 
-[Quick start](#quick-start) · [Local development](#local-development) · [Receipt recognition](#receipt-recognition) · [Excel template](frontend/public/bill-template.xlsx) · [Report an issue](https://github.com/Stars-world/Bill-spliter/issues)
+[Quick start](#quick-start) · [Actions and Unraid updates](docs/unraid.md) · [Local development](#local-development) · [Receipt recognition](#receipt-recognition) · [Excel template](frontend/public/bill-template.xlsx) · [Report an issue](https://github.com/Stars-world/Bill-spliter/issues)
 
 ![The camping demo in 爱拼拼, showing equipment rentals, two tent groups, and a summary for four people](docs/preview.png)
 
 ## Features
 
 - **Multiple receipts per bill.** Enter items manually, import an Excel workbook, or upload receipt photos. Each receipt has its own subtotal.
-- **Item-level splits.** Pick the participants for each item and split equally, by weight, or by exact amounts. Divide a quantity into groups and drag bubbles to swap amounts or weights.
+- **Shared editing.** Open the same bill on multiple devices to work together. Any editor can save the shared draft.
+- **Item-level splits.** Tap a name or hold it for 500 ms and swipe horizontally to select or deselect several people. Split equally, by weight, or by exact amounts. Tap a group to rename it; group amounts are calculated automatically. Drag bubbles to swap amounts or weights.
 - **Discounts and refunds.** Edit the discount or final price to recalculate the other. Allocate coupons in proportion to each person's spending on the same receipt, or enter individual discounts.
 - **Receipt review.** Watch items appear as recognition streams in. Review uncertain items in their original order. Jobs continue on the server after you leave the page and can be reopened from history.
-- **Shareable results.** Filter the breakdown by person and export a single 2160-pixel-wide PNG. Compatible mobile browsers can also share the image through the system share sheet.
+- **Shareable results.** Filter the breakdown by person and export a single 2160-pixel-wide PNG. Press and hold the image on mobile to save or share it, or right-click to save it on desktop.
 
 Manual entry, Excel parsing, and image export work without a model API key. The app interface is in Simplified Chinese and displays amounts in Chinese yuan (CNY).
 
@@ -79,12 +80,16 @@ Recognition sends the selected images to your provider. Optional Excel review se
 
 | Location | Contents |
 | --- | --- |
-| Browser `localStorage` | Editor drafts for this browser and origin. They do not sync across devices, domains, or ports |
+| Browser `localStorage` | A local recovery copy and unfinished new item for this browser and origin |
+| Browser tab memory | Exported PNGs and preview strips, up to 32 MiB in total. Cleared on reload or tab close. |
+| Server memory | Shared drafts and timestamps while editors are connected, with a short timeout for lost connections |
 | `data/bills.sqlite3` | Saved bills, frequent participants, recognition history, thumbnails, and images sent to the model. The Docker data directory is `/app/data` |
 | `config/recognition.toml` | Private configuration read by the backend on each request and excluded from the image |
 
-- **Editing:** When leaving the editor, save the whole bill, discard local edits, or click × to keep editing. Refreshing or closing the tab does not submit changes. A draft is restored only if the server version still matches its base version. Otherwise the latest server copy opens.
-- **Imports:** Recognition jobs, review changes, and confirmed imports are persisted on the server. Undoing an import in the editor creates a new local change that must be saved.
+- **Sync:** Open the same bill on the same server. Confirmed edits and participant toggles sync, not keystrokes. Incoming changes wait for edit dialogs to close. The editor retries after disconnection. Independent changes merge; conflicting edits use the newer server-calibrated action time, with arrival order breaking ties. Pricing fields and complete allocation plans are kept together. Clock correction is approximate.
+- **Saving:** Save commits the merged changes received so far. Later edits start a new draft. Discard exits and clears the local copy without rolling back other editors. Refreshing or closing does not save. An active shared draft takes priority; otherwise the local draft is restored only if the server version still matches.
+- **Imports:** Recognition jobs, review changes, and confirmed imports persist separately. Undoing an import creates a new shared change that must be saved.
+- **Mobile sharing:** If the browser's image menu has no share option, use the download icon to save the complete PNG and send it from your chat app. See [instructions](docs/sharing.md) (Chinese).
 - **Backups and upgrades:** Run only one server process per database. Wait for active jobs to finish, stop the service, and copy the entire data directory. Reuse the same volume when upgrading. If an earlier deployment uses `split-bill-data`, keep mounting that volume instead of creating an empty one.
 
 <details>
